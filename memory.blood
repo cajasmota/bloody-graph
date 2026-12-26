@@ -1,9 +1,14 @@
 namespace bloody.graph
 
-/// A graph held in memory, with the attributes of its nodes. Its links are a CSR graph and the same graph reversed.
+/// The links of every node in one direction, in the layout of `Links`: the links of node `i` are
+/// `to[off[i] .. off[i + 1]]`, with their kinds in `kind`. `off` has one entry more than there are nodes.
+priv struct Adj { off: Vec<u32>, to: Vec<u32>, kind: Vec<u16> }
+
+/// A graph held in memory, with the attributes of its nodes. Its links are two arrays grouped by node:
+/// one for the links that start at a node, and one for the links that end at it.
 pub struct Memory {
-    priv out: graph.CsrDiGraph<(), u16>,
-    priv back: graph.CsrDiGraph<(), u16>,
+    priv out: Adj,
+    priv back: Adj,
     priv attrs: Map<str, str>,
 }
 
@@ -12,10 +17,42 @@ priv fn attr_key(node: u32, key: str) -> str {
     "$node $key"
 }
 
+/// Groups `links` by their start (`back` false) or by their end (`back` true), by counting sort: the
+/// links of each node are counted, the counts become offsets, and each link goes to the next free slot of
+/// its node, so the links of a node keep the order they were given in. The links must be checked already.
+priv fn group(node_count: u64, links: [(u32, u32, u16)], back: bool) -> Adj {
+    let off: Vec<u32> = []
+    for i in 0..node_count + 1 { off.push(0) }
+    for i in 0..links.len() {
+        let (src, dst, _) = links[i]
+        let end = if back { dst } else { src }
+        off[end.to_u64() + 1] = off[end.to_u64() + 1] + 1
+    }
+    for i in 0..node_count { off[i + 1] = off[i + 1] + off[i] }
+    let next = off.clone()
+    let to: Vec<u32> = []
+    let kind: Vec<u16> = []
+    for i in 0..links.len() {
+        to.push(0)
+        kind.push(0)
+    }
+    for i in 0..links.len() {
+        let (src, dst, k) = links[i]
+        let (end, other) = if back { (dst, src) } else { (src, dst) }
+        let slot = next[end.to_u64()].to_u64()
+        to[slot] = other
+        kind[slot] = k
+        next[end.to_u64()] = next[end.to_u64()] + 1
+    }
+    Adj { off, to, kind }
+}
+
 /// Builds a store of `node_count` nodes with `links` as (from, to, kind). A link to a node that is no
-/// node, or of kind `ANY_KIND`, is refused.
+/// node, or of kind `ANY_KIND`, is refused, and so is a list of more than 4294967295 links.
 pub fn Memory.new(node_count: u32, links: [(u32, u32, u16)]) -> Memory fails { GraphError } {
-    let edges: Vec<(graph.NodeId, graph.NodeId, u16)> = []
+    if links.len() > 4294967295 {
+        fail GraphError { text: "there are ${links.len()} links, but a store holds at most 4294967295" }
+    }
     for i in 0..links.len() {
         let (from, to, kind) = links[i]
         if from >= node_count || to >= node_count {
@@ -24,39 +61,32 @@ pub fn Memory.new(node_count: u32, links: [(u32, u32, u16)]) -> Memory fails { G
         if kind == ANY_KIND {
             fail GraphError { text: "link $i has the kind $kind, which is reserved for any kind" }
         }
-        edges.push((graph.NodeId.from_u32(from), graph.NodeId.from_u32(to), kind))
     }
-    let out = try { graph.CsrDiGraph.from_weighted_edges<u16>(node_count.to_u64(), edges)? } catch {
-        e => fail GraphError { text: "the links cannot be stored: $e" }
-    }
-    let back = graph.CsrDiGraph.reversed(out)
+    let out = group(node_count.to_u64(), links, false)
+    let back = group(node_count.to_u64(), links, true)
     Memory { out, back, attrs: Map.new() }
 }
 
 /// Sets attribute `key` of `node` to `value`. A node that is no node is ignored.
 pub fn Memory.set_attr(mut m: Memory, node: u32, key: str, value: str) {
-    if node.to_u64() < graph.CsrDiGraph.node_count(m.out) {
+    if node.to_u64() < m.out.off.len() - 1 {
         Map.insert(mut m.attrs, attr_key(node, key), value.clone())
     }
 }
 
 /// Fills `out` with the links of `nodes` in `g`, keeping those of `kind` or all of them for `ANY_KIND`.
-priv fn fill_links(g: graph.CsrDiGraph<(), u16>, nodes: [u32], kind: u16, mut out: Links) fails { GraphError } {
-    let n = graph.CsrDiGraph.node_count(g)
+/// A node that is no node has no links.
+priv fn fill_links(g: Adj, nodes: [u32], kind: u16, mut out: Links) {
+    let n = g.off.len() - 1
     for i in 0..nodes.len() {
-        let node = nodes[i]
-        if node.to_u64() < n {
-            let id = graph.NodeId.from_u32(node)
-            let ids = try { graph.CsrDiGraph.neighbor_ids_raw(g, id)? } catch {
-                e => fail GraphError { text: "node $node: $e" }
-            }
-            let ws = try { graph.CsrDiGraph.edge_weights_of(g, id)? } catch {
-                e => fail GraphError { text: "node $node: $e" }
-            }
-            for k in 0..ids.len() {
-                if kind == ANY_KIND || ws[k] == kind {
-                    out.to.push(ids[k])
-                    out.kind.push(ws[k])
+        let node = nodes[i].to_u64()
+        if node < n {
+            let lo = g.off[node].to_u64()
+            let hi = g.off[node + 1].to_u64()
+            for k in lo..hi {
+                if kind == ANY_KIND || g.kind[k] == kind {
+                    out.to.push(g.to[k])
+                    out.kind.push(g.kind[k])
                 }
             }
         }
@@ -64,27 +94,22 @@ priv fn fill_links(g: graph.CsrDiGraph<(), u16>, nodes: [u32], kind: u16, mut ou
     }
 }
 
-/// The store of a `Memory`: links are read from the CSR graph and from the reversed one.
+/// The store of a `Memory`: links are read from the array of links out of a node and from the one into it.
 pub layer MemoryStore(m: Memory): Store {
-    fn node_count() -> u64 { graph.CsrDiGraph.node_count(m.out) }
-    fn links(nodes: [u32], dir: Dir, kind: u16, mut out: Links) fails { GraphError } {
+    fn node_count() -> u64 { m.out.off.len() - 1 }
+    fn links(nodes: [u32], dir: Dir, kind: u16, mut out: Links) {
         out.off.clear()
         out.to.clear()
         out.kind.clear()
         out.off.push(0)
         if dir == Dir.Out {
-            fill_links(m.out, nodes, kind, mut out)?
+            fill_links(m.out, nodes, kind, mut out)
         } else {
-            fill_links(m.back, nodes, kind, mut out)?
+            fill_links(m.back, nodes, kind, mut out)
         }
     }
-    fn copy() -> Option<Links> fails { GraphError } {
-        let all: Vec<u32> = []
-        for i in 0..graph.CsrDiGraph.node_count(m.out) { all.push(i.to_u32()) }
-        let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
-        out.off.push(0)
-        fill_links(m.out, all, ANY_KIND, mut out)?
-        .Some(out)
+    fn copy() -> Option<Links> {
+        .Some(Links { off: m.out.off.clone(), to: m.out.to.clone(), kind: m.out.kind.clone() })
     }
     fn attr(nodes: [u32], key: str, mut out: Vec<Option<str>>) {
         out.clear()

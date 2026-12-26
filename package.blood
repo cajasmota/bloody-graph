@@ -1,5 +1,4 @@
 Package {
     name: "bloody_graph"
     version: "0.1.0"
-    deps: [Dep { name: "graph", source: .Blood }]
 }

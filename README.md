@@ -144,12 +144,9 @@ pub fn main() fails { std.sys.IoError, bloody.graph.GraphError } {
 Then run, from the same folder:
 
 ```sh
-blood pkg lock
 blood build bloody.graph.example.main -o example-bin
 ./example-bin
 ```
-
-`blood pkg lock` is needed once: the build refuses without it. It fetches Blood's `graph` package at the release tag and writes `package.lock`.
 
 The output:
 
@@ -241,16 +238,19 @@ test "my store passes the check" {
 
 ## Memory store
 
-`Memory` is the store of this library. It is built on Blood's `graph` package: its links are a `CsrDiGraph` and the same graph reversed, for `Dir.In`. `Memory.new(node_count, links)` takes `(from, to, kind)` triples and refuses a link to a node that is no node, or a link of kind `ANY_KIND`. `Memory.set_attr` sets an attribute of a node. Serve it with `provide { bloody.graph.MemoryStore(m) }`.
+`Memory` is the store of this library, with no dependency outside Blood's standard library. Its links are two arrays grouped by node, one for the links that start at a node and one for the links that end at it, which is what `Dir.In` reads. `Memory.new(node_count, links)` takes `(from, to, kind)` triples and refuses a link to a node that is no node, a link of kind `ANY_KIND`, or more than 4294967295 links. `Memory.set_attr` sets an attribute of a node. Serve it with `provide { bloody.graph.MemoryStore(m) }`.
 
 ## Speed
 
-`bench/` times the memory store on a generated graph of 200,000 nodes and 1,000,000 links. On one Apple
-Silicon Mac with Blood 0.0.23, three runs: building the store 7-13 ms, `reach` over 3 steps (97 nodes found)
-0.05-0.10 ms, `circles` 21-27 ms. A two-pass search written in `bench/` over the same `copy()` takes 15 ms:
-`circles` uses the strongly connected parts of Blood's `graph`, but first builds a `graph` structure from the
-store's answer, and is slower in this measurement for it or for the search itself (not measured apart). The
-generated graph has one large circle only, so many small circles are not measured.
+`bench/` times the memory store on a generated graph of 200,000 nodes and 1,000,000 links (dense), and on one of 220,000 links (sparse, many small circles). On one Apple Silicon Mac with Blood 0.0.23, three runs each. "Before" is the store as it was before this change, measured on the same machine; "now" is the store with plain arrays.
+
+| Dense graph | Earlier README | Before (median, range) | Now (median, range) |
+|---|---|---|---|
+| building the store | 7-13 ms | 10.6 ms (10.2-17.3) | 11.0 ms (10.7-11.2) |
+| `reach` over 3 steps (97 nodes found) | 0.05-0.10 ms | 73 µs (69-112) | 78 µs (73-79) |
+| `circles` | 21-27 ms | 20.1 ms (19.7-24.2) | 20.7 ms (20.2-21.0) |
+
+On the sparse graph, building the store takes 2.8 ms (2.7-3.0) before and 3.3 ms (3.2-3.3) now.
 
 ## Repository layout
 
