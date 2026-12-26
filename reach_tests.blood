@@ -1,4 +1,4 @@
-namespace bloody.graph
+namespace bloody_graph
 
 /// A memory store of the fixture graph.
 priv fn fixture_memory() -> Memory fails { GraphError } {

@@ -1,26 +1,25 @@
 #!/bin/bash
 # sqlite/tools/bench.sh   Times the three stores on one graph of 200,000 nodes and 1,000,000 links, each in a process
 # of its own, and prints the times and peak memory. Exits non-zero when the three stores give other answers.
-# It works in a temporary workspace like sqlite/tools/check.sh, with bloody-sqlite from $BLOODY_SQLITE.
+# It works in a temporary workspace like sqlite/tools/check.sh.
 root="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
 set -eo pipefail
 BLOOD="${BLOOD:-blood}"
-src="${BLOODY_SQLITE:-$root/../bloody-sqlite}"
-src="$(cd "$src" && pwd)" || { echo "sqlite/tools/bench.sh: no bloody-sqlite at $src" >&2; exit 1; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/bloody-graph" "$tmp/bloody-sqlite"
+mkdir "$tmp/bloody-graph"
 (cd "$root" && tar --exclude=.git -cf - .) | (cd "$tmp/bloody-graph" && tar -xf -)
-(cd "$src" && tar --exclude=.git -cf - .) | (cd "$tmp/bloody-sqlite" && tar -xf -)
-rm -f "$tmp/bloody-graph/workspace.blood" "$tmp/bloody-sqlite/workspace.blood"
+rm -f "$tmp/bloody-graph/workspace.blood"
+# Test the store against this copy of the library, not against the published commit it names.
+sed -i.bak 's#Dep { name: "bloody_graph", source: .Git {[^}]*}, caps: \[.Fs\] },#Dep { name: "bloody_graph", source: .Path { path: ".." } },#' "$tmp/bloody-graph/sqlite/package.blood"
 cat > "$tmp/workspace.blood" <<WS
 Workspace {
-    members: ["bloody-graph", "bloody-graph/sqlite", "bloody-graph/sqlite/bench", "bloody-sqlite"]
+    members: ["bloody-graph", "bloody-graph/sqlite", "bloody-graph/sqlite/bench"]
     toolchain: "0.0.23"
 }
 WS
 cd "$tmp" || exit 1
-bloody-sqlite/tools/build-libs.sh
-"$BLOOD" build bloody.graph.sqlite.bench.main -o "$tmp/bench-bin" > "$tmp/build.log" 2>&1 || { cat "$tmp/build.log"; exit 1; }
+"$BLOOD" pkg lock > "$tmp/lock.log" 2>&1 || { cat "$tmp/lock.log"; exit 1; }
+"$BLOOD" build bloody_graph_sqlite.bench.main -o "$tmp/bench-bin" > "$tmp/build.log" 2>&1 || { cat "$tmp/build.log"; exit 1; }
 bin="$tmp/bench-bin"
 mkdir "$tmp/data"
 

@@ -1,4 +1,4 @@
-namespace bloody.graph
+namespace bloody_graph
 
 /// Writes the first `keep` bytes of `src` to `dst`, with byte `at` set to `value` when `at` is among them.
 priv fn rewrite(src: str, dst: str, keep: u64, at: u64, value: u8) needs { std.sys.Fs } fails { std.sys.IoError } {

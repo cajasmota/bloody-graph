@@ -1,5 +1,5 @@
 Package {
     name: "bloody_graph_bench"
-    entry: "bloody.graph.bench.main"
+    entry: "bloody_graph.bench.main"
     deps: [Dep { name: "bloody_graph", source: .Path { path: ".." } }]
 }

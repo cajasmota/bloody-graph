@@ -1,4 +1,4 @@
-namespace bloody.graph
+namespace bloody_graph
 
 /// The fixture graph as (source, target, kind) of each link. Node 6 has no links; the link 5 -> 4 is stored twice.
 pub fn fixture_links() -> Vec<(u32, u32, u16)> {

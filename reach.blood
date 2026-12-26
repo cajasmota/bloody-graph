@@ -1,4 +1,4 @@
-namespace bloody.graph
+namespace bloody_graph
 
 /// A node that `reach` found, with the fewest links it takes to get there from a start.
 @derive(Copy, Eq, Show)

@@ -1,4 +1,4 @@
-namespace bloody.graph
+namespace bloody_graph
 
 /// Fills `out` with the links of `nodes` by scanning `edges`; `ANY_KIND` ignores the kind.
 priv fn scan(edges: [(u32, u32, u16)], nodes: [u32], dir: Dir, kind: u16, mut out: Links) {

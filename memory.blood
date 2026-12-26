@@ -1,4 +1,4 @@
-namespace bloody.graph
+namespace bloody_graph
 
 /// Like `Links`, for one direction: `off` has one entry more than there are nodes.
 priv struct Adj { off: Vec<u32>, to: Vec<u32>, kind: Vec<u16> }

@@ -1,4 +1,4 @@
-namespace bloody.graph
+namespace bloody_graph
 
 test "the memory store passes the check" {
     let m = Memory.new(fixture_nodes(), fixture_links())?

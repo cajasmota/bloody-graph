@@ -1,6 +1,6 @@
 /// A store of a graph, the one interface between the walks of this library and whatever stores it.
 /// Nodes are the numbers 0 to `node_count() - 1`; a store with ids of its own keeps the mapping itself.
-namespace bloody.graph
+namespace bloody_graph
 
 /// The kind that asks for links of every kind. Links themselves have a kind from 0 to 65534.
 pub const ANY_KIND: u16 = 65535

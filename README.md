@@ -4,6 +4,12 @@ A Blood library that walks over a graph that somebody else stores. It reads link
 
 Blood 0.0.23. No C code.
 
+## Take it from GitHub
+
+```text
+blood pkg add https://github.com/cajasmota/bloody-graph.git --name=bloody_graph --rev=COMMIT --caps Fs
+```
+
 ## What it can do
 
 - **`reach`**: every node within `n` links of some starting nodes, following links forwards (`Dir.Out`) or backwards (`Dir.In`), with one link kind or every kind (`ANY_KIND`). Each node comes once, with the fewest links it takes to reach it.
@@ -41,7 +47,7 @@ Create `package.blood`:
 ```blood
 Package {
     name: "bloody_graph_example"
-    entry: "bloody.graph.example.main"
+    entry: "bloody_graph.example.main"
     deps: [Dep { name: "bloody_graph", source: .Path { path: "bloody-graph" } }]
 }
 ```
@@ -49,7 +55,7 @@ Package {
 Create `main.blood`:
 
 ```blood
-namespace bloody.graph.example
+namespace bloody_graph.example
 
 /// The calls of a small program as (caller, callee, kind). Kind 0 is a call.
 priv fn calls() -> Vec<(u32, u32, u16)> {
@@ -90,9 +96,9 @@ priv fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 /// The name of `node`, from the store's attribute `name`.
-priv fn name_of(node: u32) -> str needs { bloody.graph.Store } fails { bloody.graph.GraphError } {
+priv fn name_of(node: u32) -> str needs { bloody_graph.Store } fails { bloody_graph.GraphError } {
     let one: Vec<Option<str>> = []
-    bloody.graph.Store.attr([node], "name", mut one)?
+    bloody_graph.Store.attr([node], "name", mut one)?
     match one[0] {
         .Some(s) => s.clone(),
         .None => "?",
@@ -100,7 +106,7 @@ priv fn name_of(node: u32) -> str needs { bloody.graph.Store } fails { bloody.gr
 }
 
 /// The names of `nodes`, separated by commas.
-priv fn list_of(nodes: [u32]) -> str needs { bloody.graph.Store } fails { bloody.graph.GraphError } {
+priv fn list_of(nodes: [u32]) -> str needs { bloody_graph.Store } fails { bloody_graph.GraphError } {
     let text = ""
     for i in 0..nodes.len() {
         let name = name_of(nodes[i])?
@@ -109,21 +115,21 @@ priv fn list_of(nodes: [u32]) -> str needs { bloody.graph.Store } fails { bloody
     text
 }
 
-pub fn main() fails { std.sys.IoError, bloody.graph.GraphError } {
+pub fn main() fails { std.sys.IoError, bloody_graph.GraphError } {
     provide { std.sys.Host } {
-        let m = bloody.graph.Memory.new(10, calls())?
+        let m = bloody_graph.Memory.new(10, calls())?
         let labels = names()
         for i in 0..labels.len() {
-            bloody.graph.Memory.set_attr(mut m, i.to_u32(), "name", labels[i])
+            bloody_graph.Memory.set_attr(mut m, i.to_u32(), "name", labels[i])
         }
-        provide { bloody.graph.MemoryStore(m) } {
-            let hits = bloody.graph.reach([2], 2, bloody.graph.Dir.In, bloody.graph.ANY_KIND)?
+        provide { bloody_graph.MemoryStore(m) } {
+            let hits = bloody_graph.reach([2], 2, bloody_graph.Dir.In, bloody_graph.ANY_KIND)?
             say("Who reaches lex in 2 steps, backwards:")?
             for i in 0..hits.len() {
                 let name = name_of(hits[i].node)?
                 say("  $name, ${hits[i].steps} steps")?
             }
-            match bloody.graph.shortest_path(0, 2, bloody.graph.Dir.Out, bloody.graph.ANY_KIND)? {
+            match bloody_graph.shortest_path(0, 2, bloody_graph.Dir.Out, bloody_graph.ANY_KIND)? {
                 .Some(path) => {
                     let text = list_of(path)?
                     say("Shortest path from main to lex: $text")?
@@ -131,7 +137,7 @@ pub fn main() fails { std.sys.IoError, bloody.graph.GraphError } {
                 .None => say("No path from main to lex")?,
             }
             say("Circles:")?
-            let groups = bloody.graph.circles(bloody.graph.ANY_KIND)?
+            let groups = bloody_graph.circles(bloody_graph.ANY_KIND)?
             for i in 0..groups.len() {
                 let text = list_of(groups[i])?
                 say("  $text")?
@@ -144,7 +150,7 @@ pub fn main() fails { std.sys.IoError, bloody.graph.GraphError } {
 Then run, from the same folder:
 
 ```sh
-blood build bloody.graph.example.main -o example-bin
+blood build bloody_graph.example.main -o example-bin
 ./example-bin
 ```
 
@@ -181,9 +187,9 @@ A store is a `layer` that implements the service. This one keeps its links in a 
 namespace my.app
 
 /// A store that keeps its links in a list.
-priv layer ListStore(edges: Vec<(u32, u32, u16)>, count: u64): bloody.graph.Store {
+priv layer ListStore(edges: Vec<(u32, u32, u16)>, count: u64): bloody_graph.Store {
     fn node_count() -> u64 { count }
-    fn links(nodes: [u32], dir: bloody.graph.Dir, kind: u16, mut out: bloody.graph.Links) {
+    fn links(nodes: [u32], dir: bloody_graph.Dir, kind: u16, mut out: bloody_graph.Links) {
         out.off.clear()
         out.to.clear()
         out.kind.clear()
@@ -191,8 +197,8 @@ priv layer ListStore(edges: Vec<(u32, u32, u16)>, count: u64): bloody.graph.Stor
         for i in 0..nodes.len() {
             for e in 0..edges.len() {
                 let (s, t, k) = edges[e]
-                let (here, there) = if dir == bloody.graph.Dir.Out { (s, t) } else { (t, s) }
-                if here == nodes[i] && (kind == bloody.graph.ANY_KIND || k == kind) {
+                let (here, there) = if dir == bloody_graph.Dir.Out { (s, t) } else { (t, s) }
+                if here == nodes[i] && (kind == bloody_graph.ANY_KIND || k == kind) {
                     out.to.push(there)
                     out.kind.push(k)
                 }
@@ -200,7 +206,7 @@ priv layer ListStore(edges: Vec<(u32, u32, u16)>, count: u64): bloody.graph.Stor
             out.off.push(out.to.len().to_u32())
         }
     }
-    fn copy() -> Option<bloody.graph.Links> { .None }
+    fn copy() -> Option<bloody_graph.Links> { .None }
     fn attr(nodes: [u32], key: str, mut out: Vec<Option<str>>) {
         out.clear()
         for i in 0..nodes.len() { out.push(.None) }
@@ -208,13 +214,13 @@ priv layer ListStore(edges: Vec<(u32, u32, u16)>, count: u64): bloody.graph.Stor
 }
 ```
 
-Walks take the store from `provide`. Any function that calls them is marked `needs { bloody.graph.Store }`, and the root provides the layer:
+Walks take the store from `provide`. Any function that calls them is marked `needs { bloody_graph.Store }`, and the root provides the layer:
 
 ```blood
-pub fn main() fails { std.sys.IoError, bloody.graph.GraphError } {
+pub fn main() fails { std.sys.IoError, bloody_graph.GraphError } {
     provide { std.sys.Host } {
-        provide { ListStore(bloody.graph.fixture_links(), bloody.graph.fixture_nodes().to_u64()) } {
-            let lines = bloody.graph.check()?
+        provide { ListStore(bloody_graph.fixture_links(), bloody_graph.fixture_nodes().to_u64()) } {
+            let lines = bloody_graph.check()?
             if lines.len() == 0 {
                 std.sys.Stdio.write_out(std.bytes.of_str("the store passes the check\n"))?
             }
@@ -230,15 +236,15 @@ pub fn main() fails { std.sys.IoError, bloody.graph.GraphError } {
 
 ```blood
 test "my store passes the check" {
-    provide { ListStore(bloody.graph.fixture_links(), bloody.graph.fixture_nodes().to_u64()) } {
-        assert bloody.graph.check()?.len() == 0
+    provide { ListStore(bloody_graph.fixture_links(), bloody_graph.fixture_nodes().to_u64()) } {
+        assert bloody_graph.check()?.len() == 0
     }
 }
 ```
 
 ## Memory store
 
-`Memory` is the store of this library, with no dependency outside Blood's standard library. Its links are two arrays grouped by node, one for the links that start at a node and one for the links that end at it, which is what `Dir.In` reads. `Memory.new(node_count, links)` takes `(from, to, kind)` triples and refuses a link to a node that is no node, a link of kind `ANY_KIND`, or more than 4294967295 links. `Memory.set_attr` sets an attribute of a node. Serve it with `provide { bloody.graph.MemoryStore(m) }`.
+`Memory` is the store of this library, with no dependency outside Blood's standard library. Its links are two arrays grouped by node, one for the links that start at a node and one for the links that end at it, which is what `Dir.In` reads. `Memory.new(node_count, links)` takes `(from, to, kind)` triples and refuses a link to a node that is no node, a link of kind `ANY_KIND`, or more than 4294967295 links. `Memory.set_attr` sets an attribute of a node. Serve it with `provide { bloody_graph.MemoryStore(m) }`.
 
 ## Speed
 
@@ -276,18 +282,18 @@ Each store is opened in the same way: write it once, then open it for reading an
 
 ```blood
 // Memory: built from the links, in this program.
-let m = bloody.graph.Memory.new(n, links)?
-provide { bloody.graph.MemoryStore(m) } { /* the walks */ }
+let m = bloody_graph.Memory.new(n, links)?
+provide { bloody_graph.MemoryStore(m) } { /* the walks */ }
 
-// File: written with `bloody.graph.write_graph(path)`, then mapped.
-let f = bloody.graph.FileGraph.open(path)?
-defer bloody.graph.FileGraph.close(move f)
-provide { bloody.graph.FileStore(f) } { /* the walks */ }
+// File: written with `bloody_graph.write_graph(path)`, then mapped.
+let f = bloody_graph.FileGraph.open(path)?
+defer bloody_graph.FileGraph.close(move f)
+provide { bloody_graph.FileStore(f) } { /* the walks */ }
 
-// SQLite: written with `bloody.graph.sqlite.write_database(path)`, then opened. Needs `bloody.sqlite.DbFlat`.
-let s = bloody.graph.sqlite.SqliteGraph.open(path)?
-defer bloody.graph.sqlite.SqliteGraph.close(move s)?
-provide { bloody.graph.sqlite.SqliteStore(s) } { /* the walks */ }
+// SQLite: written with `bloody_graph_sqlite.write_database(path)`, then opened. Needs `bloody_sqlite.DbFlat`.
+let s = bloody_graph_sqlite.SqliteGraph.open(path)?
+defer bloody_graph_sqlite.SqliteGraph.close(move s)?
+provide { bloody_graph_sqlite.SqliteStore(s) } { /* the walks */ }
 ```
 
 What each can and cannot do:
@@ -296,15 +302,18 @@ What each can and cannot do:
 - **File** is read in place, in the layout of `BGRAPH01`. It has no attributes: `attr` answers nothing for every node, because `write_graph` does not write them. It cannot be changed; a change means writing the file again.
 - **SQLite** holds attributes in the table `attr`, which other tools add (the library reads them and never writes them). Each step of a walk is one query, so the graph is not held in memory. It needs the C library of `bloody-sqlite`, so the program needs `allow_ffi` and a C compiler. Changing it means changing the database with SQLite's own tools, then opening it again.
 
-To use the SQLite store, clone `bloody-sqlite` beside `bloody-graph`, build its C library once, and name both as dependencies:
+To use the SQLite store from GitHub, `sqlite/package.blood` names the commits it was made with: CORE for this
+repository and SQLITE for `bloody-sqlite`. COMMIT is the commit you take the store from. Add them in this order:
 
-```sh
-git clone https://github.com/cajasmota/bloody-graph
-git clone https://github.com/cajasmota/bloody-sqlite
-bloody-sqlite/tools/build-libs.sh
+```text
+blood pkg add https://github.com/cajasmota/bloody-graph.git --name=bloody_graph --rev=CORE --caps Fs
+blood pkg add https://github.com/cajasmota/bloody-sqlite.git --name=bloody_sqlite --rev=SQLITE --allow-ffi --caps Fs,Clock
+blood pkg add https://github.com/cajasmota/bloody-graph.git --name=bloody_graph_sqlite --path=sqlite --rev=COMMIT --allow-ffi --caps Fs,Clock
 ```
 
-The program's `package.blood` then has `Dep { name: "bloody_graph", source: .Path { path: "bloody-graph" } }` and `Dep { name: "bloody_sqlite", source: .Path { path: "bloody-sqlite" }, allow_ffi: true }` in `deps`, and `ffi: Ffi {}` as in `sqlite/bench/package.blood`. `main` provides `bloody.sqlite.DbFlat` next to the store. To measure the three yourself, run `sqlite/tools/bench.sh` with `BLOODY_SQLITE` set to the folder of `bloody-sqlite`.
+Your `package.blood` needs `ffi: Ffi {}`, and `main` provides `bloody_sqlite.DbFlat` next to the store. Blood does
+not keep compiled C, so every build compiles SQLite again (about 13 seconds more). To measure the three stores, run
+`sqlite/tools/bench.sh`.
 
 ## Repository layout
 

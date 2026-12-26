@@ -1,4 +1,4 @@
-namespace bloody.graph.example
+namespace bloody_graph.example
 
 /// The calls of a small program as (caller, callee, kind). Kind 0 is a call.
 priv fn calls() -> Vec<(u32, u32, u16)> {
@@ -39,9 +39,9 @@ priv fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 /// The name of `node`, from the store's attribute `name`.
-priv fn name_of(node: u32) -> str needs { bloody.graph.Store } fails { bloody.graph.GraphError } {
+priv fn name_of(node: u32) -> str needs { bloody_graph.Store } fails { bloody_graph.GraphError } {
     let one: Vec<Option<str>> = []
-    bloody.graph.Store.attr([node], "name", mut one)?
+    bloody_graph.Store.attr([node], "name", mut one)?
     match one[0] {
         .Some(s) => s.clone(),
         .None => "?",
@@ -49,7 +49,7 @@ priv fn name_of(node: u32) -> str needs { bloody.graph.Store } fails { bloody.gr
 }
 
 /// The names of `nodes`, separated by commas.
-priv fn list_of(nodes: [u32]) -> str needs { bloody.graph.Store } fails { bloody.graph.GraphError } {
+priv fn list_of(nodes: [u32]) -> str needs { bloody_graph.Store } fails { bloody_graph.GraphError } {
     let text = ""
     for i in 0..nodes.len() {
         let name = name_of(nodes[i])?
@@ -58,21 +58,21 @@ priv fn list_of(nodes: [u32]) -> str needs { bloody.graph.Store } fails { bloody
     text
 }
 
-pub fn main() fails { std.sys.IoError, bloody.graph.GraphError } {
+pub fn main() fails { std.sys.IoError, bloody_graph.GraphError } {
     provide { std.sys.Host } {
-        let m = bloody.graph.Memory.new(10, calls())?
+        let m = bloody_graph.Memory.new(10, calls())?
         let labels = names()
         for i in 0..labels.len() {
-            bloody.graph.Memory.set_attr(mut m, i.to_u32(), "name", labels[i])
+            bloody_graph.Memory.set_attr(mut m, i.to_u32(), "name", labels[i])
         }
-        provide { bloody.graph.MemoryStore(m) } {
-            let hits = bloody.graph.reach([2], 2, bloody.graph.Dir.In, bloody.graph.ANY_KIND)?
+        provide { bloody_graph.MemoryStore(m) } {
+            let hits = bloody_graph.reach([2], 2, bloody_graph.Dir.In, bloody_graph.ANY_KIND)?
             say("Who reaches lex in 2 steps, backwards:")?
             for i in 0..hits.len() {
                 let name = name_of(hits[i].node)?
                 say("  $name, ${hits[i].steps} steps")?
             }
-            match bloody.graph.shortest_path(0, 2, bloody.graph.Dir.Out, bloody.graph.ANY_KIND)? {
+            match bloody_graph.shortest_path(0, 2, bloody_graph.Dir.Out, bloody_graph.ANY_KIND)? {
                 .Some(path) => {
                     let text = list_of(path)?
                     say("Shortest path from main to lex: $text")?
@@ -80,7 +80,7 @@ pub fn main() fails { std.sys.IoError, bloody.graph.GraphError } {
                 .None => say("No path from main to lex")?,
             }
             say("Circles:")?
-            let groups = bloody.graph.circles(bloody.graph.ANY_KIND)?
+            let groups = bloody_graph.circles(bloody_graph.ANY_KIND)?
             for i in 0..groups.len() {
                 let text = list_of(groups[i])?
                 say("  $text")?

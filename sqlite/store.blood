@@ -1,15 +1,15 @@
-/// A graph held in a SQLite database, read through `bloody.graph.Store`; its `attr` table is filled by other tools.
-namespace bloody.graph.sqlite
+/// A graph held in a SQLite database, read through `bloody_graph.Store`; its `attr` table is filled by other tools.
+namespace bloody_graph_sqlite
 
 /// Writes a new database at `path` with the links and node count of the provided store.
 /// `attr` is created empty: a `Store` cannot list attribute keys, so they are not written.
-pub fn write_database(path: str) needs { bloody.graph.Store, bloody.sqlite.DbFlat, std.sys.Clock, std.sys.Fs } fails { bloody.graph.GraphError } {
-    let n = bloody.graph.Store.node_count()?
-    if n > 4294967295 { fail bloody.graph.GraphError { text: "there are $n nodes, but a node number is a u32" } }
+pub fn write_database(path: str) needs { bloody_graph.Store, bloody_sqlite.DbFlat, std.sys.Clock, std.sys.Fs } fails { bloody_graph.GraphError } {
+    let n = bloody_graph.Store.node_count()?
+    if n > 4294967295 { fail bloody_graph.GraphError { text: "there are $n nodes, but a node number is a u32" } }
     let all: Vec<u32> = []
     for i in 0..n { all.push(i.to_u32()) }
-    let out = bloody.graph.Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
-    bloody.graph.Store.links(all, bloody.graph.Dir.Out, bloody.graph.ANY_KIND, mut out)?
+    let out = bloody_graph.Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+    bloody_graph.Store.links(all, bloody_graph.Dir.Out, bloody_graph.ANY_KIND, mut out)?
     let db = open_part(path)?
     let written = try write_all(db, n, out)
     match written {
@@ -22,37 +22,37 @@ pub fn write_database(path: str) needs { bloody.graph.Store, bloody.sqlite.DbFla
 }
 
 /// The message of a failed database call.
-priv fn graph_error(e: bloody.sqlite.DbError) -> bloody.graph.GraphError {
-    bloody.graph.GraphError { text: "sqlite ${e.code}: ${e.text}" }
+priv fn graph_error(e: bloody_sqlite.DbError) -> bloody_graph.GraphError {
+    bloody_graph.GraphError { text: "sqlite ${e.code}: ${e.text}" }
 }
 
 /// Opens the new file at `path`, which is written beside it until it is finished.
-priv fn open_part(path: str) -> bloody.sqlite.Db needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.graph.GraphError } {
-    try { bloody.sqlite.Db.open_new(path)? } catch {
-        std.sys.IoError { path: file, .. } => fail bloody.graph.GraphError { text: "cannot write $file" },
+priv fn open_part(path: str) -> bloody_sqlite.Db needs { bloody_sqlite.DbFlat, std.sys.Fs } fails { bloody_graph.GraphError } {
+    try { bloody_sqlite.Db.open_new(path)? } catch {
+        std.sys.IoError { path: file, .. } => fail bloody_graph.GraphError { text: "cannot write $file" },
         e => fail graph_error(e),
     }
 }
 
 /// Ends the new file: it is checked and renamed to its final name.
-priv fn finish_part(move db: bloody.sqlite.Db) needs { bloody.sqlite.DbFlat, std.sys.Clock, std.sys.Fs } fails { bloody.graph.GraphError } {
+priv fn finish_part(move db: bloody_sqlite.Db) needs { bloody_sqlite.DbFlat, std.sys.Clock, std.sys.Fs } fails { bloody_graph.GraphError } {
     try { db.finish()? } catch {
-        std.sys.IoError { path: file, .. } => fail bloody.graph.GraphError { text: "cannot rename $file" },
+        std.sys.IoError { path: file, .. } => fail bloody_graph.GraphError { text: "cannot rename $file" },
         e => fail graph_error(e),
     }
 }
 
 /// Closes `db` after a failure, which is returned as a `GraphError`. A close that fails too is named in it.
-priv fn refuse(move db: bloody.sqlite.Db, why: str) -> bloody.graph.GraphError needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+priv fn refuse(move db: bloody_sqlite.Db, why: str) -> bloody_graph.GraphError needs { bloody_sqlite.DbFlat, std.sys.Fs } {
     let note = try { db.close()?; "" } catch {
         std.sys.IoError { path: file, .. } => "cannot remove $file",
         e => "sqlite ${e.code}: ${e.text}",
     }
-    if note == "" { bloody.graph.GraphError { text: why.clone() } } else { bloody.graph.GraphError { text: "$why; closing: $note" } }
+    if note == "" { bloody_graph.GraphError { text: why.clone() } } else { bloody_graph.GraphError { text: "$why; closing: $note" } }
 }
 
 /// Writes the table and the node count, in one transaction, and creates the indexes after the rows.
-priv fn write_all(db: bloody.sqlite.Db, n: u64, out: bloody.graph.Links) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn write_all(db: bloody_sqlite.Db, n: u64, out: bloody_graph.Links) needs { bloody_sqlite.DbFlat } fails { bloody_sqlite.DbError } {
     db.exec("CREATE TABLE link(src INTEGER, kind INTEGER, dst INTEGER)")?
     db.exec("CREATE TABLE meta(n INTEGER)")?
     db.exec("CREATE TABLE attr(node INTEGER, key TEXT, value TEXT, PRIMARY KEY(node, key))")?
@@ -72,12 +72,12 @@ priv fn write_all(db: bloody.sqlite.Db, n: u64, out: bloody.graph.Links) needs {
 
 /// A database of a graph, open for reading. Ends with `SqliteGraph.close`.
 pub linear struct SqliteGraph {
-    priv db: bloody.sqlite.Db,
+    priv db: bloody_sqlite.Db,
     priv nodes: u64,
 }
 
 /// The node count of `db` (-1 when `meta` has no row) and the number of links that are not between nodes.
-priv fn read_counts(db: bloody.sqlite.Db) -> (i64, i64) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn read_counts(db: bloody_sqlite.Db) -> (i64, i64) needs { bloody_sqlite.DbFlat } fails { bloody_sqlite.DbError } {
     let meta = db.prepare("SELECT n FROM meta")?
     defer meta.finalize()?
     let n: i64 = -1
@@ -92,9 +92,9 @@ priv fn read_counts(db: bloody.sqlite.Db) -> (i64, i64) needs { bloody.sqlite.Db
 
 /// Opens the database at `path` for reading and checks it: a file that is no database, one with no `meta` row, or
 /// one with a link that goes to no node or has a reserved kind is refused.
-pub fn SqliteGraph.open(path: str) -> SqliteGraph needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.graph.GraphError } {
-    let db = try { bloody.sqlite.Db.open_read(path)? } catch {
-        e => fail bloody.graph.GraphError { text: "cannot open $path: sqlite ${e.code}: ${e.text}" },
+pub fn SqliteGraph.open(path: str) -> SqliteGraph needs { bloody_sqlite.DbFlat, std.sys.Fs } fails { bloody_graph.GraphError } {
+    let db = try { bloody_sqlite.Db.open_read(path)? } catch {
+        e => fail bloody_graph.GraphError { text: "cannot open $path: sqlite ${e.code}: ${e.text}" },
     }
     let read = try read_counts(db)
     match read {
@@ -117,10 +117,10 @@ pub fn SqliteGraph.open(path: str) -> SqliteGraph needs { bloody.sqlite.DbFlat, 
 }
 
 /// Closes the database.
-pub fn SqliteGraph.close(move g: SqliteGraph) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.graph.GraphError } {
+pub fn SqliteGraph.close(move g: SqliteGraph) needs { bloody_sqlite.DbFlat, std.sys.Fs } fails { bloody_graph.GraphError } {
     let SqliteGraph { db, .. } = move g
     try { db.close()? } catch {
-        std.sys.IoError { path: file, .. } => fail bloody.graph.GraphError { text: "cannot close $file" },
+        std.sys.IoError { path: file, .. } => fail bloody_graph.GraphError { text: "cannot close $file" },
         e => fail graph_error(e),
     }
 }
@@ -138,7 +138,7 @@ priv fn nodes_json(nodes: [u32]) -> str {
 
 /// Reads the rows of `st`, each as (group, other, kind) ordered by group, into `out` as the groups 0 to `groups - 1`.
 /// A group without rows is empty.
-priv fn fill_rows(st: bloody.sqlite.Stmt, groups: u64, mut out: bloody.graph.Links) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn fill_rows(st: bloody_sqlite.Stmt, groups: u64, mut out: bloody_graph.Links) needs { bloody_sqlite.DbFlat } fails { bloody_sqlite.DbError } {
     out.off.clear()
     out.to.clear()
     out.kind.clear()
@@ -160,26 +160,26 @@ priv fn fill_rows(st: bloody.sqlite.Stmt, groups: u64, mut out: bloody.graph.Lin
 }
 
 /// The links of `nodes` in one query: the links that start at each node, or that end at it.
-priv fn query_links(db: bloody.sqlite.Db, nodes: [u32], dir: bloody.graph.Dir, kind: u16, mut out: bloody.graph.Links) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
-    let end = if dir == bloody.graph.Dir.Out { "src" } else { "dst" }
-    let other = if dir == bloody.graph.Dir.Out { "dst" } else { "src" }
-    let filter = if kind == bloody.graph.ANY_KIND { "" } else { " AND l.kind = ?2" }
+priv fn query_links(db: bloody_sqlite.Db, nodes: [u32], dir: bloody_graph.Dir, kind: u16, mut out: bloody_graph.Links) needs { bloody_sqlite.DbFlat } fails { bloody_sqlite.DbError } {
+    let end = if dir == bloody_graph.Dir.Out { "src" } else { "dst" }
+    let other = if dir == bloody_graph.Dir.Out { "dst" } else { "src" }
+    let filter = if kind == bloody_graph.ANY_KIND { "" } else { " AND l.kind = ?2" }
     let st = db.prepare("SELECT j.key, l.$other, l.kind FROM json_each(?1) AS j CROSS JOIN link AS l WHERE l.$end = j.value$filter ORDER BY j.key")?
     defer st.finalize()?
     st.bind_text(1, nodes_json(nodes))?
-    if kind != bloody.graph.ANY_KIND { st.bind_i64(2, kind.to_i64())? }
+    if kind != bloody_graph.ANY_KIND { st.bind_i64(2, kind.to_i64())? }
     fill_rows(st, nodes.len(), mut out)?
 }
 
 /// Every link, grouped by its source.
-priv fn copy_links(db: bloody.sqlite.Db, groups: u64, mut out: bloody.graph.Links) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn copy_links(db: bloody_sqlite.Db, groups: u64, mut out: bloody_graph.Links) needs { bloody_sqlite.DbFlat } fails { bloody_sqlite.DbError } {
     let st = db.prepare("SELECT src, dst, kind FROM link ORDER BY src")?
     defer st.finalize()?
     fill_rows(st, groups, mut out)?
 }
 
 /// The attribute `key` of each of `nodes`, or `.None`.
-priv fn query_attr(db: bloody.sqlite.Db, nodes: [u32], key: str, mut out: Vec<Option<str>>) needs { bloody.sqlite.DbFlat } fails { bloody.sqlite.DbError } {
+priv fn query_attr(db: bloody_sqlite.Db, nodes: [u32], key: str, mut out: Vec<Option<str>>) needs { bloody_sqlite.DbFlat } fails { bloody_sqlite.DbError } {
     out.clear()
     for i in 0..nodes.len() { out.push(.None) }
     let st = db.prepare("SELECT j.key, a.value FROM json_each(?1) AS j LEFT JOIN attr AS a ON a.node = j.value AND a.key = ?2")?
@@ -194,21 +194,21 @@ priv fn query_attr(db: bloody.sqlite.Db, nodes: [u32], key: str, mut out: Vec<Op
 }
 
 /// The store of an open `SqliteGraph`, reading from the database: one query per call, so no links are held in memory.
-pub layer SqliteStore(g: view SqliteGraph): bloody.graph.Store needs { bloody.sqlite.DbFlat } {
+pub layer SqliteStore(g: view SqliteGraph): bloody_graph.Store needs { bloody_sqlite.DbFlat } {
     fn node_count() -> u64 { g.nodes }
-    fn links(nodes: [u32], dir: bloody.graph.Dir, kind: u16, mut out: bloody.graph.Links) fails { bloody.graph.GraphError } {
+    fn links(nodes: [u32], dir: bloody_graph.Dir, kind: u16, mut out: bloody_graph.Links) fails { bloody_graph.GraphError } {
         try { query_links(g.db, nodes, dir, kind, mut out)? } catch {
             e => fail graph_error(e),
         }
     }
-    fn copy() -> Option<bloody.graph.Links> fails { bloody.graph.GraphError } {
-        let out = bloody.graph.Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+    fn copy() -> Option<bloody_graph.Links> fails { bloody_graph.GraphError } {
+        let out = bloody_graph.Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
         try { copy_links(g.db, g.nodes, mut out)? } catch {
             e => fail graph_error(e),
         }
         .Some(out)
     }
-    fn attr(nodes: [u32], key: str, mut out: Vec<Option<str>>) fails { bloody.graph.GraphError } {
+    fn attr(nodes: [u32], key: str, mut out: Vec<Option<str>>) fails { bloody_graph.GraphError } {
         try { query_attr(g.db, nodes, key, mut out)? } catch {
             e => fail graph_error(e),
         }

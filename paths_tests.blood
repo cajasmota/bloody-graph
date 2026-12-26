@@ -1,4 +1,4 @@
-namespace bloody.graph
+namespace bloody_graph
 
 test "shortest paths on the fixture follow the fewest links" {
     let m = Memory.new(fixture_nodes(), fixture_links())?

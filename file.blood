@@ -1,4 +1,4 @@
-namespace bloody.graph
+namespace bloody_graph
 
 /// The magic at the start of a graph file, `BGRAPH01`, read as a little-endian u64.
 priv const MAGIC: u64 = 0x3130485041524742

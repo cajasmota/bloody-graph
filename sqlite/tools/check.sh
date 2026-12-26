@@ -1,25 +1,23 @@
 #!/bin/bash
-# sqlite/tools/check.sh   Checks and tests the SQLite store in a temporary workspace: a copy of this repository
-# and of bloody-sqlite (from $BLOODY_SQLITE, else ../bloody-sqlite beside the repository), without their .git folders.
+# sqlite/tools/check.sh   Checks and tests the SQLite store in a temporary workspace; bloody-sqlite comes from GitHub.
 root="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
 set -eo pipefail
 BLOOD="${BLOOD:-blood}"
-src="${BLOODY_SQLITE:-$root/../bloody-sqlite}"
-src="$(cd "$src" && pwd)" || { echo "sqlite/tools/check.sh: no bloody-sqlite at $src" >&2; exit 1; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/bloody-graph" "$tmp/bloody-sqlite"
+mkdir "$tmp/bloody-graph"
 (cd "$root" && tar --exclude=.git -cf - .) | (cd "$tmp/bloody-graph" && tar -xf -)
-(cd "$src" && tar --exclude=.git -cf - .) | (cd "$tmp/bloody-sqlite" && tar -xf -)
 # Each member is checked as a member of this workspace, not with its own workspace file.
-rm -f "$tmp/bloody-graph/workspace.blood" "$tmp/bloody-sqlite/workspace.blood"
+rm -f "$tmp/bloody-graph/workspace.blood"
+# Test the store against this copy of the library, not against the published commit it names.
+sed -i.bak 's#Dep { name: "bloody_graph", source: .Git {[^}]*}, caps: \[.Fs\] },#Dep { name: "bloody_graph", source: .Path { path: ".." } },#' "$tmp/bloody-graph/sqlite/package.blood"
 cat > "$tmp/workspace.blood" <<WS
 Workspace {
-    members: ["bloody-graph", "bloody-graph/sqlite", "bloody-sqlite"]
+    members: ["bloody-graph", "bloody-graph/sqlite"]
     toolchain: "0.0.23"
 }
 WS
 cd "$tmp" || exit 1
-bloody-sqlite/tools/build-libs.sh
+"$BLOOD" pkg lock > "$tmp/lock.log" 2>&1 || { cat "$tmp/lock.log"; exit 1; }
 run() { if ! "$BLOOD" "$@" > "$tmp/log" 2>&1; then cat "$tmp/log"; exit 1; fi; tail -1 "$tmp/log"; }
 run check
 run test
