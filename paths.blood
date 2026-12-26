@@ -1,0 +1,124 @@
+namespace bloody.graph
+
+/// The numbers 0 to `n - 1`, as nodes.
+priv fn every_node(n: u64) -> Vec<u32> {
+    let v: Vec<u32> = []
+    for i in 0..n { v.push(i.to_u32()) }
+    v
+}
+
+/// The nodes of a shortest path from `from` to `to` in direction `dir` over links of `kind`, both ends
+/// included. `.None` when there is no such path or a number is no node. `from` equal to `to` gives `[from]`.
+pub fn shortest_path(from: u32, to: u32, dir: Dir, kind: u16) -> Option<Vec<u32>> needs { Store } fails { GraphError } {
+    let n = Store.node_count()?
+    if from.to_u64() >= n || to.to_u64() >= n {
+        return .None
+    }
+    if from == to {
+        let one: Vec<u32> = []
+        one.push(from)
+        return .Some(one)
+    }
+    let seen: Vec<bool> = Vec.filled<bool>(n, false)
+    let prev: Vec<u32> = Vec.filled<u32>(n, 0)
+    seen[from.to_u64()] = true
+    let frontier: Vec<u32> = []
+    frontier.push(from)
+    let found = false
+    let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+    while frontier.len() > 0 && !found {
+        Store.links(frontier, dir, kind, mut out)?
+        let next: Vec<u32> = []
+        for i in 0..frontier.len() {
+            let node = frontier[i]
+            for k in out.off[i].to_u64()..out.off[i + 1].to_u64() {
+                let t = out.to[k]
+                if !seen[t.to_u64()] {
+                    seen[t.to_u64()] = true
+                    prev[t.to_u64()] = node
+                    next.push(t)
+                    if t == to {
+                        found = true
+                    }
+                }
+            }
+        }
+        frontier = next
+    }
+    if !found {
+        return .None
+    }
+    let back: Vec<u32> = []
+    let cur = to
+    back.push(cur)
+    while cur != from {
+        cur = prev[cur.to_u64()]
+        back.push(cur)
+    }
+    let path: Vec<u32> = []
+    for i in 0..back.len() {
+        path.push(back[back.len() - 1 - i])
+    }
+    .Some(path)
+}
+
+/// The links of `all` (the answer for every node) that have `kind`, or every kind for `ANY_KIND`, as a graph.
+priv fn circle_graph(n: u64, all: Links, kind: u16) -> graph.CsrDiGraph<(), u16> fails { GraphError } {
+    let edges: Vec<(graph.NodeId, graph.NodeId, u16)> = []
+    for i in 0..n {
+        for k in all.off[i].to_u64()..all.off[i + 1].to_u64() {
+            if kind == ANY_KIND || all.kind[k] == kind {
+                edges.push((graph.NodeId.from_u32(i.to_u32()), graph.NodeId.from_u32(all.to[k]), all.kind[k]))
+            }
+        }
+    }
+    let g = try { graph.CsrDiGraph.from_weighted_edges<u16>(n, edges)? } catch {
+        e => fail GraphError { text: "the links cannot be grouped: $e" }
+    }
+    g
+}
+
+/// The groups of nodes that reach each other over links of `kind` (every kind for `ANY_KIND`). Each group is
+/// sorted and the groups are ordered by their first node. A group is kept when it has two or more nodes, or
+/// one node with a link to itself.
+pub fn circles(kind: u16) -> Vec<Vec<u32>> needs { Store } fails { GraphError } {
+    let n = Store.node_count()?
+    let copied = Store.copy()?
+    let all = match copied {
+        .Some(c) => c,
+        .None => {
+            let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+            Store.links(every_node(n), Dir.Out, kind, mut out)?
+            out
+        }
+    }
+    let g = circle_graph(n, all, kind)?
+    let comps = graph.CsrDiGraph.tarjan_scc(g)
+    let count = graph.Components.len(comps)
+    let group_of: Vec<u64> = Vec.filled<u64>(n, 0)
+    for c in 0..count {
+        let members = graph.Components.component(comps, c)
+        for j in 0..members.len() {
+            group_of[graph.NodeId.index(members[j])] = c
+        }
+    }
+    let taken: Vec<bool> = Vec.filled<bool>(count, false)
+    let result: Vec<Vec<u32>> = []
+    for v in 0..n {
+        let c = group_of[v]
+        if !taken[c] {
+            taken[c] = true
+            let group: Vec<u32> = []
+            let members = graph.Components.component(comps, c)
+            for j in 0..members.len() {
+                group.push(graph.NodeId.index(members[j]).to_u32())
+            }
+            group.sort()
+            let id = graph.NodeId.from_u32(v.to_u32())
+            if group.len() >= 2 || graph.CsrDiGraph.contains_edge(g, id, id) {
+                result.push(group)
+            }
+        }
+    }
+    result
+}
