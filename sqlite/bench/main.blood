@@ -1,0 +1,139 @@
+namespace bloody.graph.sqlite.bench
+
+// Times the three stores on one graph. `write` makes the file or database of a store, in a process of its own;
+// `measure` opens the store in another process and times the walks, so its peak memory leaves out the writing.
+
+/// Nodes of the benchmark graph.
+priv const NODES: u32 = 200000
+/// Links of the benchmark graph.
+priv const LINKS: u64 = 1000000
+/// Starts of the reach walk, spread over the nodes.
+priv const STARTS: u64 = 1000
+/// Steps of the reach walk.
+priv const STEPS: u32 = 3
+/// The two ends of the shortest path: 8 links from FROM to TO, as the memory store finds it.
+priv const FROM: u32 = 0
+priv const TO: u32 = 199999
+
+/// One step of the linear-congruential generator. Wrapping is the point.
+@overflow(wrap)
+priv fn lcg(state: u64) -> u64 {
+    state * 6364136223846793005 + 1442695040888963407
+}
+
+/// The fixed links of the benchmark graph: one generator stream, two node numbers and one kind per link.
+priv fn make_links() -> Vec<(u32, u32, u16)> {
+    let links: Vec<(u32, u32, u16)> = []
+    let state: u64 = 42
+    for i in 0..LINKS {
+        state = lcg(state)
+        let from = ((state >> 33) % NODES.to_u64()).to_u32()
+        state = lcg(state)
+        let to = ((state >> 33) % NODES.to_u64()).to_u32()
+        state = lcg(state)
+        let kind = ((state >> 33) % 3).to_u16()
+        links.push((from, to, kind))
+    }
+    links
+}
+
+/// The results and the nanoseconds of one measured run. A path of `path_links` of -1 has no path.
+@derive(Copy, Show)
+priv struct Run { open_ns: u64, reach_ns: u64, reach_count: u64, path_ns: u64, path_links: i64, circles_ns: u64, circles: u64 }
+
+/// The node numbers of the reach walk: `STARTS` nodes spread over the graph.
+priv fn starts() -> Vec<u32> {
+    let v: Vec<u32> = []
+    for i in 0..STARTS { v.push(((i * 199) % NODES.to_u64()).to_u32()) }
+    v
+}
+
+/// Times the walks on the provided store. `open_ns` is the time that opening took.
+priv fn walk(open_ns: u64) -> Run needs { bloody.graph.Store } fails { bloody.graph.GraphError } {
+    let from = starts()
+    let t0 = std.perf.now_ns()
+    let hits = bloody.graph.reach(from, STEPS, bloody.graph.Dir.Out, bloody.graph.ANY_KIND)?
+    let t1 = std.perf.now_ns()
+    let path = bloody.graph.shortest_path(FROM, TO, bloody.graph.Dir.Out, bloody.graph.ANY_KIND)?
+    let t2 = std.perf.now_ns()
+    let groups = bloody.graph.circles(bloody.graph.ANY_KIND)?
+    let t3 = std.perf.now_ns()
+    let links: i64 = -1
+    match path {
+        .Some(p) => links = p.len().to_i64() - 1,
+        .None => links = -1,
+    }
+    Run { open_ns, reach_ns: t1 - t0, reach_count: hits.len(), path_ns: t2 - t1, path_links: links, circles_ns: t3 - t2, circles: groups.len() }
+}
+
+/// Builds the memory store, times its opening and the walks.
+priv fn measure_memory() -> Run needs { std.sys.Host } fails { bloody.graph.GraphError } {
+    let links = make_links()
+    let t0 = std.perf.now_ns()
+    let m = bloody.graph.Memory.new(NODES, links)?
+    let t1 = std.perf.now_ns()
+    let run = provide { bloody.graph.MemoryStore(m) } { walk(t1 - t0)? }
+    run
+}
+
+/// Opens the graph file at `path` and times the walks on it.
+priv fn measure_file(path: str) -> Run needs { std.sys.Host } fails { bloody.graph.GraphError, std.sys.IoError } {
+    let t0 = std.perf.now_ns()
+    let g = bloody.graph.FileGraph.open(path)?
+    defer bloody.graph.FileGraph.close(move g)
+    let t1 = std.perf.now_ns()
+    let run = provide { bloody.graph.FileStore(g) } { walk(t1 - t0)? }
+    run
+}
+
+/// Opens the SQLite database at `path` and times the walks on it.
+priv fn measure_sqlite(path: str) -> Run needs { std.sys.Host, bloody.sqlite.DbFlat } fails { bloody.graph.GraphError } {
+    let t0 = std.perf.now_ns()
+    let g = bloody.graph.sqlite.SqliteGraph.open(path)?
+    defer bloody.graph.sqlite.SqliteGraph.close(move g)?
+    let t1 = std.perf.now_ns()
+    let run = provide { bloody.graph.sqlite.SqliteStore(g) } { walk(t1 - t0)? }
+    run
+}
+
+/// Writes the store's file or database at `path`, from the memory store of the same graph.
+priv fn write_store(store: str, path: str) needs { std.sys.Host, bloody.sqlite.DbFlat } fails { bloody.graph.GraphError, std.sys.IoError } {
+    let m = bloody.graph.Memory.new(NODES, make_links())?
+    provide { bloody.graph.MemoryStore(m) } {
+        if store == "file" { bloody.graph.write_graph(path)? } else { bloody.graph.sqlite.write_database(path)? }
+    }
+}
+
+/// The text of the measured run, one `key=value` per line.
+priv fn report(store: str, r: Run) -> str {
+    "store=$store\nopen_ns=${r.open_ns}\nreach_ns=${r.reach_ns}\nreach_count=${r.reach_count}\npath_ns=${r.path_ns}\npath_links=${r.path_links}\ncircles_ns=${r.circles_ns}\ncircles=${r.circles}\n"
+}
+
+/// The argument `i`, or the empty text when there is none.
+priv fn arg(i: u64) -> str needs { std.sys.Env } {
+    match std.sys.Env.arg(i) {
+        .Some(s) => s,
+        .None => "",
+    }
+}
+
+/// `write <store> <path>` or `measure <store> <path>`, where the store is `memory`, `file` or `sqlite`.
+pub fn main() -> u8 fails { bloody.graph.GraphError, std.sys.IoError } {
+    provide { std.sys.Host, bloody.sqlite.DbFlat } {
+        let mode = arg(0)
+        let store = arg(1)
+        let path = arg(2)
+        let known = store == "memory" || store == "file" || store == "sqlite"
+        if !known || path == "" || !(mode == "write" || mode == "measure") {
+            std.sys.Stdio.write_out(std.bytes.of_str("usage: bench write|measure memory|file|sqlite <path>\n"))?
+            return 2
+        }
+        if mode == "write" {
+            if store != "memory" { write_store(store, path)? }
+            return 0
+        }
+        let run = if store == "memory" { measure_memory()? } else if store == "file" { measure_file(path)? } else { measure_sqlite(path)? }
+        std.sys.Stdio.write_out(std.bytes.of_str(report(store, run)))?
+        0
+    }
+}

@@ -255,9 +255,59 @@ arrays and a two-pass search of our own were faster, so the library has no depen
 `reach` over 3 steps (97 nodes found) takes 0.05-0.08 ms. On the sparse graph the store is built in 2.1-2.5 ms
 and `circles` takes 6.8-7.9 ms.
 
+## The three stores
+
+The same graph in each store: 200,000 nodes and 1,000,000 links (the dense graph above). The walks are `reach` over 3 steps from 1,000 starts, `shortest_path` between two far nodes (8 links apart) and `circles`. `sqlite/tools/bench.sh` measures them, each store in a process of its own; the file or database is written in one process and measured in another, so its peak memory leaves out the writing. The numbers are the lowest and highest of two runs on one Apple Silicon Mac with Blood 0.0.23, macOS 27.2.1.
+
+| | Memory | File | SQLite |
+|---|---:|---:|---:|
+| open (ms) | 14.2-15.3 | 3.8-4.7 | 66.3-67.3 |
+| reach, 3 steps from 1,000 starts (ms) | 6.4-6.6 | 5.8-5.9 | 37.5-38.9 |
+| shortest path (ms) | 3.0 | 3.1-3.8 | 78.4-90.6 |
+| circles (ms) | 21.5-21.6 | 23.0-23.6 | 66.4-67.9 |
+| peak memory (MB) | 49.0 | 27.1 | 34.3-37.6 |
+| file size (MB) | - | 13.0 | 47.9 |
+
+The answers agree: 102,837 nodes reached, a path of 8 links, 1 circle. Memory's peak includes the list of 1,000,000 links it is built from; the file and SQLite stores never hold that list. Opening a file reads only its header; opening SQLite checks every link, which is most of its 66 ms.
+
+Each store is opened in the same way: write it once, then open it for reading and serve it with `provide`:
+
+```blood
+// Memory: built from the links, in this program.
+let m = bloody.graph.Memory.new(n, links)?
+provide { bloody.graph.MemoryStore(m) } { /* the walks */ }
+
+// File: written with `bloody.graph.write_graph(path)`, then mapped.
+let f = bloody.graph.FileGraph.open(path)?
+defer bloody.graph.FileGraph.close(move f)
+provide { bloody.graph.FileStore(f) } { /* the walks */ }
+
+// SQLite: written with `bloody.graph.sqlite.write_database(path)`, then opened. Needs `bloody.sqlite.DbFlat`.
+let s = bloody.graph.sqlite.SqliteGraph.open(path)?
+defer bloody.graph.sqlite.SqliteGraph.close(move s)?
+provide { bloody.graph.sqlite.SqliteStore(s) } { /* the walks */ }
+```
+
+What each can and cannot do:
+
+- **Memory** holds attributes: `Memory.set_attr` sets them, and they are not written anywhere. It is built from links in the program's memory and cannot be opened from a file, so the graph is as large as its links need in RAM.
+- **File** is read in place, in the layout of `BGRAPH01`. It has no attributes: `attr` answers nothing for every node, because `write_graph` does not write them. It cannot be changed; a change means writing the file again.
+- **SQLite** holds attributes in the table `attr`, which other tools add (the library reads them and never writes them). Each walk is one query, so the graph is not held in memory. It needs the C library of `bloody-sqlite`, so the program needs `allow_ffi` and a C compiler. Changing it means changing the database with SQLite's own tools, then opening it again.
+
+To use the SQLite store, clone `bloody-sqlite` beside `bloody-graph`, build its C library once, and name both as dependencies:
+
+```sh
+git clone https://github.com/cajasmota/bloody-graph
+git clone https://github.com/cajasmota/bloody-sqlite
+bloody-sqlite/tools/build-libs.sh
+```
+
+The program's `package.blood` then has `Dep { name: "bloody_graph", source: .Path { path: "bloody-graph" } }` and `Dep { name: "bloody_sqlite", source: .Path { path: "bloody-sqlite" }, allow_ffi: true }` in `deps`, and `ffi: Ffi {}` as in `sqlite/bench/package.blood`. `main` provides `bloody.sqlite.DbFlat` next to the store. To measure the three yourself, run `sqlite/tools/bench.sh` with `BLOODY_SQLITE` set to the folder of `bloody-sqlite`.
+
 ## Repository layout
 
 - `store.blood`: the `Store` service. It is the one interface between the walks and a store.
 - `reach.blood`, `paths.blood`: the walks. `memory.blood`: the in-memory store. `check.blood`: the check every store must pass.
 - `*_tests.blood`: tests. `example/`: the example above. `bench/`: the measurement above.
+- `sqlite/`: the SQLite store (`store.blood`) with its tests. `sqlite/bench/` and `sqlite/tools/bench.sh`: the table of the three stores.
 - `tools/check.sh`: checks and tests the library, then builds the example and compares its output. Run it with `BLOOD` set to your Blood 0.0.23 compiler.

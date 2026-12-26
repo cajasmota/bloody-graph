@@ -1,0 +1,9 @@
+Package {
+    name: "bloody_graph_sqlite_bench"
+    entry: "bloody.graph.sqlite.bench.main"
+    deps: [
+        Dep { name: "bloody_graph", source: .Path { path: "../.." } },
+        Dep { name: "bloody_sqlite", source: .Path { path: "../../../bloody-sqlite" }, allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}
