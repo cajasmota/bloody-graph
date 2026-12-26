@@ -20,21 +20,6 @@ pub fn pagerank(kind: u16, damping: f64 = 0.85, iterations: u32 = 100) -> Vec<f6
     rank
 }
 
-/// The links of `kind` among all `n` nodes, from the store's copy or else asked of it for every node.
-priv fn kind_links(kind: u16, n: u64) -> Links needs { Store } fails { GraphError } {
-    let copied = Store.copy()?
-    let all = match copied {
-        .Some(c) => c,
-        .None => {
-            let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
-            Store.links(every_node(n), Dir.Out, kind, mut out)?
-            out
-        }
-    }
-    check_links(all, n)?
-    of_kind(move all, n, kind)
-}
-
 /// One round: each node gives its rank to the nodes it links to, split evenly. Rank of nodes without links
 /// is shared over all nodes, and so is the rest of the damping.
 priv fn pass_on(all: Links, n: u64, rank: Vec<f64>, damping: f64) -> Vec<f64> {
