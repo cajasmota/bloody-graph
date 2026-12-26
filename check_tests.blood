@@ -1,0 +1,63 @@
+namespace bloody.graph
+
+/// Fills `out` with the links of `nodes` by scanning `edges`; `ANY_KIND` ignores the kind.
+priv fn scan(edges: [(u32, u32, u16)], nodes: [u32], dir: Dir, kind: u16, mut out: Links) {
+    out.off.clear()
+    out.to.clear()
+    out.kind.clear()
+    out.off.push(0)
+    for i in 0..nodes.len() {
+        let node = nodes[i]
+        for e in 0..edges.len() {
+            let s = edges[e].0
+            let t = edges[e].1
+            let k = edges[e].2
+            let hit = if dir == Dir.Out { s == node } else { t == node }
+            if hit && (kind == ANY_KIND || k == kind) {
+                out.to.push(if dir == Dir.Out { t } else { s })
+                out.kind.push(k)
+            }
+        }
+        out.off.push(out.to.len().to_u32())
+    }
+}
+
+/// The simplest correct store: it scans the edge list for every node.
+priv layer EdgeList(edges: Vec<(u32, u32, u16)>): Store {
+    fn node_count() -> u64 { fixture_nodes().to_u64() }
+    fn links(nodes: [u32], dir: Dir, kind: u16, mut out: Links) fails { GraphError } {
+        scan(edges, nodes, dir, kind, mut out)
+    }
+    fn copy() -> Option<Links> { .None }
+    fn attr(nodes: [u32], key: str, mut out: Vec<Option<str>>) {
+        out.clear()
+        for i in 0..nodes.len() { out.push(.None) }
+    }
+}
+
+/// A store that ignores the kind of the links: it answers every link for every kind.
+priv layer KindBlind(edges: Vec<(u32, u32, u16)>): Store {
+    fn node_count() -> u64 { fixture_nodes().to_u64() }
+    fn links(nodes: [u32], dir: Dir, kind: u16, mut out: Links) fails { GraphError } {
+        scan(edges, nodes, dir, ANY_KIND, mut out)
+    }
+    fn copy() -> Option<Links> { .None }
+    fn attr(nodes: [u32], key: str, mut out: Vec<Option<str>>) {
+        out.clear()
+        for i in 0..nodes.len() { out.push(.None) }
+    }
+}
+
+test "a correct store passes" {
+    provide { EdgeList(fixture_links()) } {
+        let lines = check()?
+        assert lines.len() == 0
+    }
+}
+
+test "a store that ignores kind fails" {
+    provide { KindBlind(fixture_links()) } {
+        let lines = check()?
+        assert lines.len() > 0
+    }
+}

@@ -1,0 +1,118 @@
+namespace bloody.graph
+
+/// The fixture graph as (source, target, kind) of each link. Node 6 has no links; the link 5 -> 4 is stored twice.
+pub fn fixture_links() -> Vec<(u32, u32, u16)> {
+    let v: Vec<(u32, u32, u16)> = []
+    v.push((0, 1, 0))
+    v.push((0, 2, 0))
+    v.push((0, 3, 1))
+    v.push((1, 2, 0))
+    v.push((1, 0, 0))
+    v.push((2, 4, 1))
+    v.push((3, 4, 0))
+    v.push((4, 5, 0))
+    v.push((5, 4, 0))
+    v.push((5, 4, 0))
+    v
+}
+
+/// The number of nodes of the fixture graph.
+pub fn fixture_nodes() -> u32 { 7 }
+
+/// The numbers 0 to `n - 1`.
+priv fn node_list(n: u32) -> Vec<u32> {
+    let v: Vec<u32> = []
+    for i in 0..n { v.push(i) }
+    v
+}
+
+/// The links of `node` in the fixture as sorted keys `other * 65536 + kind`.
+priv fn expected_group(edges: [(u32, u32, u16)], node: u32, dir: Dir, kind: u16) -> Vec<u64> {
+    let v: Vec<u64> = []
+    for i in 0..edges.len() {
+        let s = edges[i].0
+        let t = edges[i].1
+        let k = edges[i].2
+        let hit = if dir == Dir.Out { s == node } else { t == node }
+        if hit && (kind == ANY_KIND || k == kind) {
+            let other = if dir == Dir.Out { t } else { s }
+            v.push(other.to_u64() * 65536 + k.to_u64())
+        }
+    }
+    v.sort()
+    v
+}
+
+/// Adds to `problems` one line for each difference between `got` and the fixture for `nodes`, `dir` and `kind`.
+priv fn diff_links(move problems: Vec<str>, label: str, nodes: [u32], dir: Dir, kind: u16, got: Links) -> Vec<str> {
+    let edges = fixture_links()
+    let n = nodes.len()
+    let shape_ok = got.off.len() == n + 1 && got.to.len() == got.kind.len()
+    if !shape_ok {
+        problems.push("$label: wrong shape of the answer")
+    } else if got.off[0] != 0 || got.off[n].to_u64() != got.to.len() {
+        problems.push("$label: the offsets do not cover the links")
+    } else {
+        for i in 0..n {
+            let node = nodes[i]
+            let lo = got.off[i].to_u64()
+            let hi = got.off[i + 1].to_u64()
+            if lo > hi || hi > got.to.len() {
+                problems.push("$label: node $node has bad offsets")
+            } else {
+                let g: Vec<u64> = []
+                for k in lo..hi {
+                    g.push(got.to[k].to_u64() * 65536 + got.kind[k].to_u64())
+                }
+                g.sort()
+                if g != expected_group(edges, node, dir, kind) {
+                    problems.push("$label: node $node has other links than the fixture")
+                }
+            }
+        }
+    }
+    problems
+}
+
+/// Asks the store for `nodes` in `dir` with `kind` into `out`, and adds the differences from the fixture to `problems`.
+priv fn ask_links(move problems: Vec<str>, label: str, nodes: [u32], dir: Dir, kind: u16, mut out: Links) -> Vec<str> needs { Store } fails { GraphError } {
+    Store.links(nodes, dir, kind, mut out)?
+    diff_links(move problems, label, nodes, dir, kind, out)
+}
+
+/// Asks `store` for the fixture graph and returns one line per difference; empty means it passed.
+pub fn check() -> Vec<str> needs { Store } fails { GraphError } {
+    let lines: Vec<str> = []
+    let count = Store.node_count()?
+    if count != fixture_nodes().to_u64() {
+        lines.push("node_count is $count, want ${fixture_nodes()}")
+    }
+    let all = node_list(fixture_nodes())
+    let none: Vec<u32> = []
+    let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+    for d in 0..2 {
+        let dir = if d == 0 { Dir.Out } else { Dir.In }
+        for k in 0..4 {
+            let kind = if k == 0 { ANY_KIND } else { (k - 1).to_u16() }
+            lines = ask_links(move lines, "links $dir kind $kind of all nodes", all, dir, kind, mut out)?
+        }
+    }
+    lines = ask_links(move lines, "links of [5, 0, 5, 99]", [5, 0, 5, 99], Dir.Out, ANY_KIND, mut out)?
+    lines = ask_links(move lines, "links of no node", none, Dir.Out, ANY_KIND, mut out)?
+    let copied = Store.copy()?
+    match copied {
+        .Some(c) => { lines = diff_links(move lines, "copy", all, Dir.Out, ANY_KIND, c) }
+        .None => {}
+    }
+    let names: Vec<Option<str>> = []
+    Store.attr([0, 99], "name", mut names)?
+    if names.len() != 2 {
+        lines.push("attr of [0, 99]: ${names.len()} values, want 2")
+    } else {
+        match names[1] {
+            .Some(_) => lines.push("attr of 99 has a value, want .None"),
+            .None => {}
+        }
+    }
+    lines
+}
