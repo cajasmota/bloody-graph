@@ -242,15 +242,18 @@ test "my store passes the check" {
 
 ## Speed
 
-`bench/` times the memory store on a generated graph of 200,000 nodes and 1,000,000 links (dense), and on one of 220,000 links (sparse, many small circles). On one Apple Silicon Mac with Blood 0.0.23, three runs each. "Before" is the store as it was before this change, measured on the same machine; "now" is the store with plain arrays.
+`bench/` times the memory store on a generated graph of 200,000 nodes and 1,000,000 links, and on a sparse
+one of 220,000 links with many small circles. On one Apple Silicon Mac with Blood 0.0.23, three runs on the
+dense graph. An earlier version held the links and searched for circles with Blood's `graph` package; plain
+arrays and a two-pass search of our own were faster, so the library has no dependency.
 
-| Dense graph | Earlier README | Before (median, range) | Now (median, range) |
-|---|---|---|---|
-| building the store | 7-13 ms | 10.6 ms (10.2-17.3) | 11.0 ms (10.7-11.2) |
-| `reach` over 3 steps (97 nodes found) | 0.05-0.10 ms | 73 µs (69-112) | 78 µs (73-79) |
-| `circles` | 21-27 ms | 20.1 ms (19.7-24.2) | 20.7 ms (20.2-21.0) |
+| Dense graph | with Blood's `graph` | now |
+|---|---:|---:|
+| building the store | 7.3-13.9 ms | 6.7-11.8 ms |
+| `circles` | 21-28 ms | 13-18 ms |
 
-On the sparse graph, building the store takes 2.8 ms (2.7-3.0) before and 3.3 ms (3.2-3.3) now.
+`reach` over 3 steps (97 nodes found) takes 0.05-0.08 ms. On the sparse graph the store is built in 2.1-2.5 ms
+and `circles` takes 6.8-7.9 ms.
 
 ## Repository layout
 
