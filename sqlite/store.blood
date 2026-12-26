@@ -1,11 +1,8 @@
-/// A graph held in a SQLite database, read through `bloody.graph.Store`. The tables are:
-/// `link(src, kind, dst)` with indexes on (src, kind, dst) and (dst, kind, src); `meta(n)` with the node count;
-/// `attr(node, key, value)` with the key (node, key). The database is written by `write_database`, and its
-/// attributes are added by other tools.
+/// A graph held in a SQLite database, read through `bloody.graph.Store`; its `attr` table is filled by other tools.
 namespace bloody.graph.sqlite
 
-/// Writes a new database file at `path` with the links and the node count of the provided store. The table `attr`
-/// is created empty: a `Store` cannot list the keys of its attributes, so they are not written.
+/// Writes a new database at `path` with the links and node count of the provided store.
+/// `attr` is created empty: a `Store` cannot list attribute keys, so they are not written.
 pub fn write_database(path: str) needs { bloody.graph.Store, bloody.sqlite.DbFlat, std.sys.Clock, std.sys.Fs } fails { bloody.graph.GraphError } {
     let n = bloody.graph.Store.node_count()?
     if n > 4294967295 { fail bloody.graph.GraphError { text: "there are $n nodes, but a node number is a u32" } }
@@ -60,7 +57,6 @@ priv fn write_all(db: bloody.sqlite.Db, n: u64, out: bloody.graph.Links) needs {
     db.exec("CREATE TABLE meta(n INTEGER)")?
     db.exec("CREATE TABLE attr(node INTEGER, key TEXT, value TEXT, PRIMARY KEY(node, key))")?
     db.begin()?
-    // The columns one after another: the source of each link, its kind, and its target.
     let cols: Vec<u32> = []
     for i in 0..n {
         for k in out.off[i].to_u64()..out.off[i + 1].to_u64() { cols.push(i.to_u32()) }
@@ -197,8 +193,7 @@ priv fn query_attr(db: bloody.sqlite.Db, nodes: [u32], key: str, mut out: Vec<Op
     }
 }
 
-/// The store of an open `SqliteGraph`: its links and attributes are read from the database. Nodes are read
-/// with one query per call, so a store does not hold the links in memory.
+/// The store of an open `SqliteGraph`, reading from the database: one query per call, so no links are held in memory.
 pub layer SqliteStore(g: view SqliteGraph): bloody.graph.Store needs { bloody.sqlite.DbFlat } {
     fn node_count() -> u64 { g.nodes }
     fn links(nodes: [u32], dir: bloody.graph.Dir, kind: u16, mut out: bloody.graph.Links) fails { bloody.graph.GraphError } {

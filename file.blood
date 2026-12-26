@@ -43,10 +43,8 @@ priv fn all_links(all: [u32], n: u64, dir: Dir) -> Links needs { Store } fails {
     l
 }
 
-/// Writes the graph of the provided store to `path` as one file: the magic, the node count and the link
-/// count as u64, then the links of `Dir.Out` and of `Dir.In`. Each direction holds the offsets (u32, one
-/// more than the nodes), the targets (u32) and the kinds (u16). All numbers are little-endian.
-/// Attributes are not written.
+/// Writes the graph of the provided store to `path`: the magic, the node count and the link count as u64,
+/// then `Dir.Out` and `Dir.In`, each as offsets (u32, one more than the nodes), targets (u32) and kinds (u16). Little-endian; attributes are not written.
 pub fn write_graph(path: str) needs { Store, std.sys.Fs } fails { GraphError, std.sys.IoError } {
     let n = Store.node_count()?
     if n > 4294967295 {
@@ -88,7 +86,7 @@ priv fn layout(map: std.ReadMap) -> Option<(u64, u64)> {
     .Some((n, m))
 }
 
-/// Unmaps `map`. Unmapping a read-only file has nothing left to undo, so a failure is not reported.
+/// Unmaps `map`. A failure is not reported: a read-only mapping has nothing left to undo.
 priv fn drop_map(move map: std.ReadMap) {
     try { std.ReadMap.close(move map)? } catch { _ => {} }
 }

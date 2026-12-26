@@ -62,9 +62,8 @@ pub fn shortest_path(from: u32, to: u32, dir: Dir, kind: u16) -> Option<Vec<u32>
     .Some(path)
 }
 
-/// Checks that `all`, the links of all `n` nodes, fits the nodes: one offset more than there are nodes,
-/// offsets that never go back, one kind for each link and every link to a node. A store that breaks this
-/// is wrong, and the answer is a `GraphError`.
+/// Checks that `all`, the links of all `n` nodes, fits the nodes: one offset more than nodes, offsets that never go back,
+/// one kind per link and every link to a node. A store that breaks this is wrong, and the answer is a `GraphError`.
 priv fn check_links(all: Links, n: u64) fails { GraphError } {
     if all.off.len() != n + 1 || all.kind.len() != all.to.len() || all.off[n].to_u64() != all.to.len() {
         fail GraphError { text: "the links do not fit $n nodes" }
@@ -154,9 +153,8 @@ priv fn finish_order(all: Links, n: u64) -> Vec<u32> {
     order
 }
 
-/// The groups of the circles over `all` (the links of `n` nodes, already of one kind): sorted, ordered by
-/// first node, groups of two or more and single nodes with a link to themselves. Kosaraju's two passes,
-/// without recursion.
+/// The groups of the circles over `all` (the links of `n` nodes, already of one kind): sorted, ordered by first node,
+/// groups of two or more and single nodes with a link to themselves. Kosaraju's two passes, without recursion.
 priv fn two_pass_groups(all: Links, n: u64) -> Vec<Vec<u32>> {
     let order = finish_order(all, n)
     let (roff, rto) = reverse_links(all, n)
@@ -184,7 +182,7 @@ priv fn two_pass_groups(all: Links, n: u64) -> Vec<Vec<u32>> {
             count += 1
         }
     }
-    // Members of each component, bucketed in node order, so every bucket is sorted.
+    // Bucketed in node order, so every bucket is sorted.
     let size: Vec<u64> = Vec.filled<u64>(count + 1, 0)
     for v in 0..n {
         size[comp[v] + 1] += 1
@@ -221,9 +219,8 @@ priv fn two_pass_groups(all: Links, n: u64) -> Vec<Vec<u32>> {
     result
 }
 
-/// The groups of nodes that reach each other over links of `kind` (every kind for `ANY_KIND`). Each group is
-/// sorted and the groups are ordered by their first node. A group is kept when it has two or more nodes, or
-/// one node with a link to itself.
+/// The groups of nodes that reach each other over links of `kind` (every kind for `ANY_KIND`), each sorted,
+/// ordered by first node. A group is kept with two or more nodes, or one node with a link to itself.
 pub fn circles(kind: u16) -> Vec<Vec<u32>> needs { Store } fails { GraphError } {
     let n = Store.node_count()?
     let copied = Store.copy()?

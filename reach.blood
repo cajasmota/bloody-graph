@@ -4,9 +4,8 @@ namespace bloody.graph
 @derive(Copy, Eq, Show)
 pub struct Found { node: u32, steps: u32 }
 
-/// The nodes within `steps` links of `starts`, following the links of direction `dir` and kind `kind`
-/// (`ANY_KIND` for all). Each node comes once, with the fewest links. The result is ordered by steps, then
-/// by node. A start that is no node is left out, and a start given twice counts once.
+/// The nodes within `steps` links of `starts`, following direction `dir` and kind `kind` (`ANY_KIND` for all).
+/// Each node comes once with the fewest links, ordered by steps then node; a start that is no node is left out.
 pub fn reach(starts: [u32], steps: u32, dir: Dir, kind: u16) -> Vec<Found> needs { Store } fails { GraphError } {
     let n = Store.node_count()?
     let seen: Vec<bool> = []

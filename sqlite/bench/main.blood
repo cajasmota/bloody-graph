@@ -3,13 +3,10 @@ namespace bloody.graph.sqlite.bench
 // Times the three stores on one graph. `write` makes the file or database of a store, in a process of its own;
 // `measure` opens the store in another process and times the walks, so its peak memory leaves out the writing.
 
-/// Nodes of the benchmark graph.
 priv const NODES: u32 = 200000
-/// Links of the benchmark graph.
 priv const LINKS: u64 = 1000000
 /// Starts of the reach walk, spread over the nodes.
 priv const STARTS: u64 = 1000
-/// Steps of the reach walk.
 priv const STEPS: u32 = 3
 /// The two ends of the shortest path: 8 links from FROM to TO, as the memory store finds it.
 priv const FROM: u32 = 0

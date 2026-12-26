@@ -1,11 +1,9 @@
 namespace bloody.graph
 
-/// The links of every node in one direction, in the layout of `Links`: the links of node `i` are
-/// `to[off[i] .. off[i + 1]]`, with their kinds in `kind`. `off` has one entry more than there are nodes.
+/// Like `Links`, for one direction: `off` has one entry more than there are nodes.
 priv struct Adj { off: Vec<u32>, to: Vec<u32>, kind: Vec<u16> }
 
-/// A graph held in memory, with the attributes of its nodes. Its links are two arrays grouped by node:
-/// one for the links that start at a node, and one for the links that end at it.
+/// A graph held in memory, with the attributes of its nodes; its links are kept by start and by end.
 pub struct Memory {
     priv out: Adj,
     priv back: Adj,
@@ -17,9 +15,8 @@ priv fn attr_key(node: u32, key: str) -> str {
     "$node $key"
 }
 
-/// Groups `links` by their start (`back` false) or by their end (`back` true), by counting sort: the
-/// links of each node are counted, the counts become offsets, and each link goes to the next free slot of
-/// its node, so the links of a node keep the order they were given in. The links must be checked already.
+/// Groups `links` by start (`back` false) or by end (`back` true), by counting sort, keeping their order.
+/// The links must be checked already.
 priv fn group(node_count: u64, links: [(u32, u32, u16)], back: bool) -> Adj {
     let off: Vec<u32> = []
     for i in 0..node_count + 1 { off.push(0) }

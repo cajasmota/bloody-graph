@@ -1,6 +1,6 @@
 namespace bloody.graph.sqlite
 
-// Each test works in its own temporary folder. A database is opened in a helper, which closes it with `defer`.
+// Each test works in its own temporary folder.
 
 /// Writes a database of the graph with `nodes` nodes and `links` to `path`.
 priv fn write_fixture(path: str, nodes: u32, links: [(u32, u32, u16)]) needs { bloody.sqlite.DbFlat, std.sys.Clock, std.sys.Fs } fails { bloody.graph.GraphError } {
