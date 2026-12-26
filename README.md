@@ -243,9 +243,18 @@ test "my store passes the check" {
 
 `Memory` is the store of this library. It is built on Blood's `graph` package: its links are a `CsrDiGraph` and the same graph reversed, for `Dir.In`. `Memory.new(node_count, links)` takes `(from, to, kind)` triples and refuses a link to a node that is no node, or a link of kind `ANY_KIND`. `Memory.set_attr` sets an attribute of a node. Serve it with `provide { bloody.graph.MemoryStore(m) }`.
 
+## Speed
+
+`bench/` times the memory store on a generated graph of 200,000 nodes and 1,000,000 links. On one Apple
+Silicon Mac with Blood 0.0.23, three runs: building the store 7-13 ms, `reach` over 3 steps (97 nodes found)
+0.05-0.10 ms, `circles` 21-27 ms. A two-pass search written in `bench/` over the same `copy()` takes 15 ms:
+`circles` uses the strongly connected parts of Blood's `graph`, but first builds a `graph` structure from the
+store's answer, and is slower in this measurement for it or for the search itself (not measured apart). The
+generated graph has one large circle only, so many small circles are not measured.
+
 ## Repository layout
 
 - `store.blood`: the `Store` service. It is the one interface between the walks and a store.
 - `reach.blood`, `paths.blood`: the walks. `memory.blood`: the in-memory store. `check.blood`: the check every store must pass.
-- `*_tests.blood`: tests. `example/`: the example above.
+- `*_tests.blood`: tests. `example/`: the example above. `bench/`: the measurement above.
 - `tools/check.sh`: checks and tests the library, then builds the example and compares its output. Run it with `BLOOD` set to your Blood 0.0.23 compiler.
