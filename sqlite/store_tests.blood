@@ -1,0 +1,99 @@
+namespace bloody.graph.sqlite
+
+// Each test works in its own temporary folder. A database is opened in a helper, which closes it with `defer`.
+
+/// Writes a database of the graph with `nodes` nodes and `links` to `path`.
+priv fn write_fixture(path: str, nodes: u32, links: [(u32, u32, u16)]) needs { bloody.sqlite.DbFlat, std.sys.Clock, std.sys.Fs } fails { bloody.graph.GraphError } {
+    let m = bloody.graph.Memory.new(nodes, links)?
+    provide { bloody.graph.MemoryStore(m) } { write_database(path)? }
+}
+
+/// Runs one SQL statement on the database at `path`, with bloody-sqlite.
+priv fn run_sql(path: str, sql: str) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+    let db = bloody.sqlite.Db.open_edit(path)?
+    defer db.close()?
+    db.exec(sql)?
+}
+
+/// Asserts that `check()` of the store in the database at `path` gives no lines.
+priv fn check_written(path: str) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.graph.GraphError } {
+    let g = SqliteGraph.open(path)?
+    defer g.close()?
+    provide { SqliteStore(g) } {
+        let lines = bloody.graph.check()?
+        assert lines.len() == 0
+    }
+}
+
+/// True when `SqliteGraph.open` refuses the file at `path`. An opened database is closed again.
+priv fn is_refused(path: str) -> bool needs { bloody.sqlite.DbFlat, std.sys.Fs } {
+    let opened = try SqliteGraph.open(path)
+    match opened {
+        .Ok(g) => {
+            let _ = try SqliteGraph.close(move g)
+            false
+        },
+        .Err(_) => true,
+    }
+}
+
+/// Asserts that attribute `key` of `node` in the database at `path` reads back as `want`.
+priv fn check_attr(path: str, node: u32, key: str, want: str) needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.graph.GraphError } {
+    let g = SqliteGraph.open(path)?
+    defer g.close()?
+    let got: Vec<Option<str>> = []
+    provide { SqliteStore(g) } {
+        bloody.graph.Store.attr([node], key, mut got)?
+    }
+    match got[0] {
+        .Some(v) => assert v == want,
+        .None => assert false,
+    }
+}
+
+test "a written database passes the check, and an attribute row reads back" {
+    provide { bloody.sqlite.DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("graph")?
+        defer std.test.TempDir.close(move t)?
+        let path = "${std.test.TempDir.path(t)}/fixture.db"
+        write_fixture(path, bloody.graph.fixture_nodes(), bloody.graph.fixture_links())?
+        check_written(path)?
+        run_sql(path, "INSERT INTO attr(node, key, value) VALUES (2, 'name', 'second')")?
+        check_attr(path, 2, "name", "second")?
+    }
+}
+
+test "a file that is no database, and a link to a node that is no node, are refused" {
+    provide { bloody.sqlite.DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("graph")?
+        defer std.test.TempDir.close(move t)?
+        let dir = std.test.TempDir.path(t)
+        let junk: Vec<u8> = std.Vec.filled<u8>(100, 7)
+        std.sys.Fs.write("$dir/junk.db", junk)?
+        assert is_refused("$dir/junk.db")
+        let bad = "$dir/bad.db"
+        write_fixture(bad, bloody.graph.fixture_nodes(), bloody.graph.fixture_links())?
+        run_sql(bad, "INSERT INTO link(src, kind, dst) VALUES (0, 0, 7)")?
+        assert is_refused(bad)
+    }
+}
+
+test "a graph of no nodes answers an empty list with the offsets [0]" {
+    provide { bloody.sqlite.DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("graph")?
+        defer std.test.TempDir.close(move t)?
+        let path = "${std.test.TempDir.path(t)}/empty.db"
+        let none: Vec<(u32, u32, u16)> = []
+        write_fixture(path, 0, none)?
+        let g = SqliteGraph.open(path)?
+        defer g.close()?
+        provide { SqliteStore(g) } {
+            assert bloody.graph.Store.node_count()? == 0
+            let no_nodes: Vec<u32> = []
+            let out = bloody.graph.Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+            bloody.graph.Store.links(no_nodes, bloody.graph.Dir.Out, bloody.graph.ANY_KIND, mut out)?
+            assert out.off.len() == 1
+            assert out.off[0] == 0
+        }
+    }
+}
