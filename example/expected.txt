@@ -1,0 +1,11 @@
+Who reaches lex in 2 steps, backwards:
+  lex, 0 steps
+  parse, 1 steps
+  format, 1 steps
+  main, 2 steps
+  load, 2 steps
+  report, 2 steps
+Shortest path from main to lex: main, parse, lex
+Circles:
+  eval, apply
+  retry
