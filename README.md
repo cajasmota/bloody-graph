@@ -257,18 +257,20 @@ and `circles` takes 6.8-7.9 ms.
 
 ## The three stores
 
-The same graph in each store: 200,000 nodes and 1,000,000 links (the dense graph above). The walks are `reach` over 3 steps from 1,000 starts, `shortest_path` between two far nodes (8 links apart) and `circles`. `sqlite/tools/bench.sh` measures them, each store in a process of its own; the file or database is written in one process and measured in another, so its peak memory leaves out the writing. The numbers are the lowest and highest of two runs on one Apple Silicon Mac with Blood 0.0.23, macOS 27.2.1.
+The same graph in each store: 200,000 nodes and 1,000,000 links (the dense graph above). The walks are `reach` over 3 steps from 1,000 starts, `shortest_path` between two far nodes (8 links apart) and `circles`. `sqlite/tools/bench.sh` measures them, each store in a process of its own; the file or database is written in one process and measured in another, so its peak memory leaves out the writing. The numbers are the lowest and highest of three runs on one Apple Silicon Mac with Blood 0.0.23, macOS 27.2.1.
 
 | | Memory | File | SQLite |
 |---|---:|---:|---:|
-| open (ms) | 14.2-15.3 | 3.8-4.7 | 66.3-67.3 |
-| reach, 3 steps from 1,000 starts (ms) | 6.4-6.6 | 5.8-5.9 | 37.5-38.9 |
-| shortest path (ms) | 3.0 | 3.1-3.8 | 78.4-90.6 |
-| circles (ms) | 21.5-21.6 | 23.0-23.6 | 66.4-67.9 |
-| peak memory (MB) | 49.0 | 27.1 | 34.3-37.6 |
+| open (ms) | 11.1-13.2 | 0.1 | 39-41 |
+| reach, 3 steps from 1,000 starts (ms) | 4.5-5.0 | 4.0 | 22.5-22.6 |
+| shortest path (ms) | 2.3-2.5 | 2.3 | 50.6-50.8 |
+| circles (ms) | 17.0-17.9 | 17.4-17.8 | 44.6-45.4 |
+| peak memory (MB) | 49.1 | 27.2 | 34.4-34.5 |
 | file size (MB) | - | 13.0 | 47.9 |
 
-The answers agree: 102,837 nodes reached, a path of 8 links, 1 circle. Memory's peak includes the list of 1,000,000 links it is built from; the file and SQLite stores never hold that list. Opening a file reads only its header; opening SQLite checks every link, which is most of its 66 ms.
+The answers agree: 102,837 nodes reached, a path of 8 links, 1 circle. "open" of the memory store is building it from
+the links. Memory's peak includes the list of 1,000,000 links it is built from; the file and SQLite stores never hold
+that list. Opening a file reads only its header; opening SQLite checks every link, which is most of its 40 ms.
 
 Each store is opened in the same way: write it once, then open it for reading and serve it with `provide`:
 
@@ -292,7 +294,7 @@ What each can and cannot do:
 
 - **Memory** holds attributes: `Memory.set_attr` sets them, and they are not written anywhere. It is built from links in the program's memory and cannot be opened from a file, so the graph is as large as its links need in RAM.
 - **File** is read in place, in the layout of `BGRAPH01`. It has no attributes: `attr` answers nothing for every node, because `write_graph` does not write them. It cannot be changed; a change means writing the file again.
-- **SQLite** holds attributes in the table `attr`, which other tools add (the library reads them and never writes them). Each walk is one query, so the graph is not held in memory. It needs the C library of `bloody-sqlite`, so the program needs `allow_ffi` and a C compiler. Changing it means changing the database with SQLite's own tools, then opening it again.
+- **SQLite** holds attributes in the table `attr`, which other tools add (the library reads them and never writes them). Each step of a walk is one query, so the graph is not held in memory. It needs the C library of `bloody-sqlite`, so the program needs `allow_ffi` and a C compiler. Changing it means changing the database with SQLite's own tools, then opening it again.
 
 To use the SQLite store, clone `bloody-sqlite` beside `bloody-graph`, build its C library once, and name both as dependencies:
 
