@@ -31,7 +31,7 @@ priv fn make_links(count: u64) -> Vec<(u32, u32, u16)> {
 
 /// The nanoseconds of one run.
 @derive(Copy, Show)
-priv struct Run { memory_new_ns: u64, reach3_ns: u64, circles_ns: u64, groups: u64 }
+priv struct Run { memory_new_ns: u64, reach3_ns: u64, circles_ns: u64, pagerank_ns: u64, groups: u64 }
 
 /// Builds a graph of `count` links, then times the walk and the circles on it.
 priv fn run_once(count: u64) -> Run fails { bloody_graph.GraphError, std.sys.IoError } {
@@ -45,8 +45,10 @@ priv fn run_once(count: u64) -> Run fails { bloody_graph.GraphError, std.sys.IoE
         let t3 = std.perf.now_ns()
         let lib = bloody_graph.circles(bloody_graph.ANY_KIND)?
         let t4 = std.perf.now_ns()
+        bloody_graph.pagerank(bloody_graph.ANY_KIND)?
+        let t5 = std.perf.now_ns()
         let groups = lib.len()
-        Run { memory_new_ns: t1 - t0, reach3_ns: t3 - t2, circles_ns: t4 - t3, groups }
+        Run { memory_new_ns: t1 - t0, reach3_ns: t3 - t2, circles_ns: t4 - t3, pagerank_ns: t5 - t4, groups }
     }
     run
 }
@@ -57,7 +59,7 @@ pub fn main() -> u8 fails { bloody_graph.GraphError, std.sys.IoError } {
         for round in 1..4 {
             let r = run_once(LINKS)?
             let s = run_once(SPARSE_LINKS)?
-            let text = "run=$round\nmemory_new_ns=${r.memory_new_ns}\nreach3_ns=${r.reach3_ns}\ncircles_ns=${r.circles_ns}\ngroups=${r.groups}\nsparse_memory_new_ns=${s.memory_new_ns}\nsparse_reach3_ns=${s.reach3_ns}\nsparse_circles_ns=${s.circles_ns}\nsparse_groups=${s.groups}\n"
+            let text = "run=$round\nmemory_new_ns=${r.memory_new_ns}\nreach3_ns=${r.reach3_ns}\ncircles_ns=${r.circles_ns}\npagerank_ns=${r.pagerank_ns}\ngroups=${r.groups}\nsparse_memory_new_ns=${s.memory_new_ns}\nsparse_reach3_ns=${s.reach3_ns}\nsparse_circles_ns=${s.circles_ns}\nsparse_groups=${s.groups}\n"
             std.sys.Stdio.write_out(std.bytes.of_str(text))?
         }
         0

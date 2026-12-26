@@ -15,12 +15,13 @@ blood pkg add https://github.com/cajasmota/bloody-graph.git --name=bloody_graph 
 - **`reach`**: every node within `n` links of some starting nodes, following links forwards (`Dir.Out`) or backwards (`Dir.In`), with one link kind or every kind (`ANY_KIND`). Each node comes once, with the fewest links it takes to reach it.
 - **`shortest_path`**: the nodes of a shortest path between two nodes, both ends included, or nothing when there is no path.
 - **`circles`**: the groups of nodes that reach each other (strongly connected parts). A single node is a circle only when it links to itself.
+- **`pagerank`**: one rank per node, summing to 1, over the links of one kind or every kind: `let ranks = pagerank(ANY_KIND)?`.
 - **`Memory`**: a graph held in memory, with attributes such as `name` for each node, built from a list of links.
 
 ## What it cannot do
 
 - It only reads. There is no adding or removing of links or nodes through this library.
-- No PageRank, no centrality, and no link weights. A link has a kind, a number from 0 to 65534; that is a label, not a weight.
+- No centrality other than PageRank, and no link weights. A link has a kind, a number from 0 to 65534; that is a label, not a weight.
 - Node numbers must be `0` to `node_count() - 1`. A store with ids of its own keeps the mapping itself.
 - A walk takes one kind of link, or every kind. It cannot mix two chosen kinds in one call.
 - Attributes come from the store's `attr`. `Memory` is the library's only store; it sets them with `set_attr`.
@@ -258,6 +259,8 @@ arrays and a two-pass search of our own were faster, so the library has no depen
 | building the store | 7.3-13.9 ms | 6.7-11.8 ms |
 | `circles` | 21-28 ms | 13-18 ms |
 
+`pagerank` with 100 iterations on the dense graph takes 178.8-180.5 ms.
+
 `reach` over 3 steps (97 nodes found) takes 0.05-0.08 ms. On the sparse graph the store is built in 2.1-2.5 ms
 and `circles` takes 6.8-7.9 ms.
 
@@ -318,7 +321,7 @@ not keep compiled C, so every build compiles SQLite again (about 13 seconds more
 ## Repository layout
 
 - `store.blood`: the `Store` service. It is the one interface between the walks and a store.
-- `reach.blood`, `paths.blood`: the walks. `memory.blood`: the in-memory store. `check.blood`: the check every store must pass.
+- `reach.blood`, `paths.blood`, `rank.blood`: the walks. `memory.blood`: the in-memory store. `check.blood`: the check every store must pass.
 - `*_tests.blood`: tests. `example/`: the example above. `bench/`: the measurement above.
 - `sqlite/`: the SQLite store (`store.blood`) with its tests. `sqlite/bench/` and `sqlite/tools/bench.sh`: the table of the three stores.
 - `tools/check.sh`: checks and tests the library, then builds the example and compares its output. Run it with `BLOOD` set to your Blood 0.0.23 compiler.

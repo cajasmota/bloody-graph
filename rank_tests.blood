@@ -1,0 +1,41 @@
+namespace bloody_graph
+
+/// Whether `got` and `want` have the same length and agree within 1e-6, node by node.
+priv fn same_ranks(got: Vec<f64>, want: [f64]) -> bool {
+    if got.len() != want.len() {
+        return false
+    }
+    for i in 0..want.len() {
+        let d = got[i] - want[i]
+        if d > 1e-6 || d < -1e-6 {
+            return false
+        }
+    }
+    true
+}
+
+test "pagerank matches NetworkX on the fixture" {
+    let m = Memory.new(fixture_nodes(), fixture_links())?
+    provide { MemoryStore(m) } {
+        let any = pagerank(ANY_KIND)?
+        assert same_ranks(any, [0.039514275, 0.035585955, 0.050709986, 0.035585955, 0.426931536, 0.387282049, 0.024390244])
+        let kind0 = pagerank(0)?
+        assert same_ranks(kind0, [0.064516129, 0.064516129, 0.091935484, 0.037096774, 0.360941587, 0.343897123, 0.037096774])
+        let kind1 = pagerank(1)?
+        assert same_ranks(kind1, [0.114942529, 0.114942529, 0.114942529, 0.212643678, 0.212643678, 0.114942529, 0.114942529])
+    }
+}
+
+test "pagerank edge cases: no nodes, no link of the kind, no iterations" {
+    let none: Vec<(u32, u32, u16)> = []
+    let empty = Memory.new(0, none)?
+    provide { MemoryStore(empty) } {
+        assert pagerank(ANY_KIND)?.len() == 0
+    }
+    let m = Memory.new(fixture_nodes(), fixture_links())?
+    provide { MemoryStore(m) } {
+        let uniform = Vec.filled<f64>(7, 1.0 / 7.0)
+        assert same_ranks(pagerank(7)?, uniform)
+        assert same_ranks(pagerank(ANY_KIND, 0.85, 0)?, uniform)
+    }
+}
