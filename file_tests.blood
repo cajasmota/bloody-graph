@@ -1,0 +1,103 @@
+namespace bloody.graph
+
+/// Writes the first `keep` bytes of `src` to `dst`, with byte `at` set to `value` when `at` is among them.
+priv fn rewrite(src: str, dst: str, keep: u64, at: u64, value: u8) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.sys.Fs.read_regular_bounded(src, 1048576)?
+    let v: Vec<u8> = []
+    for i in 0..keep { v.push(b.byte(i)) }
+    if at < keep { v[at] = value }
+    std.sys.Fs.write_atomic(dst, v)?
+}
+
+/// True when `open` refuses the file at `path`.
+priv fn refused(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        let g = FileGraph.open(path)?
+        FileGraph.close(move g)
+        false
+    } catch {
+        GraphError { .. } => true,
+        _ => ?,
+    }
+}
+
+test "a written file passes the check and reaches like the memory store" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move dir)?
+        let path = dir.join("fixture.bgraph")?
+        let m = Memory.new(fixture_nodes(), fixture_links())?
+        provide { MemoryStore(m) } { write_graph(path)? }
+        let g = FileGraph.open(path)?
+        defer FileGraph.close(move g)
+        let mem: Vec<Found> = []
+        let file: Vec<Found> = []
+        provide { MemoryStore(m) } { mem = reach([0, 4], 3, Dir.Out, ANY_KIND)? }
+        provide { FileStore(g) } {
+            assert check()?.len() == 0
+            file = reach([0, 4], 3, Dir.Out, ANY_KIND)?
+        }
+        assert file == mem
+        provide { MemoryStore(m) } { mem = reach([4], 2, Dir.In, 0)? }
+        provide { FileStore(g) } { file = reach([4], 2, Dir.In, 0)? }
+        assert file == mem
+    }
+}
+
+test "a file of no nodes opens and answers nothing" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move dir)?
+        let path = dir.join("none.bgraph")?
+        let none: Vec<(u32, u32, u16)> = []
+        let m = Memory.new(0, none)?
+        provide { MemoryStore(m) } { write_graph(path)? }
+        let g = FileGraph.open(path)?
+        defer FileGraph.close(move g)
+        provide { FileStore(g) } {
+            assert Store.node_count()? == 0
+            let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+            Store.links([], Dir.In, ANY_KIND, mut out)?
+            assert out.off.len() == 1
+            assert out.to.len() == 0
+        }
+    }
+}
+
+test "damaged files are refused, and bad numbers in them fail as GraphError" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move dir)?
+        let good = dir.join("good.bgraph")?
+        let bad = dir.join("bad.bgraph")?
+        let m = Memory.new(fixture_nodes(), fixture_links())?
+        provide { MemoryStore(m) } { write_graph(good)? }
+        // Layout: magic 0..8, n at 8, m at 16, out offsets from 24, out targets from 56 (first is 1).
+        let size = 24 + 2 * (4 * 8 + 6 * 10)
+        rewrite(good, bad, size - 1, 0, 0)?
+        assert refused(bad)?
+        rewrite(good, bad, size, 0, 88)?
+        assert refused(bad)?
+        rewrite(good, bad, 24, 0, 0)?
+        assert refused(bad)?
+        rewrite(good, bad, 0, 0, 0)?
+        assert refused(bad)?
+        rewrite(good, bad, size, 56, 99)?
+        assert !refused(bad)?
+        let g = FileGraph.open(bad)?
+        defer FileGraph.close(move g)
+        provide { FileStore(g) } {
+            let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+            let failed = try Store.links([0], Dir.Out, ANY_KIND, mut out)
+            assert failed.is_err()
+        }
+        rewrite(good, bad, size, 28, 200)?
+        let h = FileGraph.open(bad)?
+        defer FileGraph.close(move h)
+        provide { FileStore(h) } {
+            let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+            let failed = try Store.links([0], Dir.Out, ANY_KIND, mut out)
+            assert failed.is_err()
+        }
+    }
+}

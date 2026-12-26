@@ -1,0 +1,179 @@
+namespace bloody.graph
+
+/// The magic at the start of a graph file, `BGRAPH01`, read as a little-endian u64.
+priv const MAGIC: u64 = 0x3130485041524742
+
+/// Bytes of the header: the magic, the node count and the link count.
+priv const HEADER: u64 = 24
+
+/// Appends `v` to `buf` in `width` bytes, little-endian.
+priv fn put_le(mut buf: Vec<u8>, v: u64, width: u64) {
+    for i in 0..width {
+        buf.push(((v >> (8 * i)) & 255).to_u8())
+    }
+}
+
+/// Appends one direction of a graph: the offsets, the targets and the kinds, in the layout of the file.
+priv fn put_section(mut buf: Vec<u8>, l: Links) {
+    for i in 0..l.off.len() { put_le(mut buf, l.off[i].to_u64(), 4) }
+    for k in 0..l.to.len() { put_le(mut buf, l.to[k].to_u64(), 4) }
+    for k in 0..l.kind.len() { put_le(mut buf, l.kind[k].to_u64(), 2) }
+}
+
+/// The links of every node in direction `dir` from the provided store, checked to be a whole answer:
+/// offsets that start at 0, end at the link count and never go back, and targets that are nodes.
+priv fn all_links(all: [u32], n: u64, dir: Dir) -> Links needs { Store } fails { GraphError } {
+    let l = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+    Store.links(all, dir, ANY_KIND, mut l)?
+    let m = l.to.len()
+    let bad = l.off.len() != n + 1 || l.kind.len() != m || l.off[0] != 0 || l.off[n].to_u64() != m
+    if bad {
+        fail GraphError { text: "the store gives links that do not fit its $n nodes" }
+    }
+    for i in 0..n {
+        if l.off[i] > l.off[i + 1] {
+            fail GraphError { text: "the store gives offsets that go back at node $i" }
+        }
+    }
+    for k in 0..m {
+        if l.to[k].to_u64() >= n {
+            fail GraphError { text: "the store gives a link to ${l.to[k]}, but there are $n nodes" }
+        }
+    }
+    l
+}
+
+/// Writes the graph of the provided store to `path` as one file: the magic, the node count and the link
+/// count as u64, then the links of `Dir.Out` and of `Dir.In`. Each direction holds the offsets (u32, one
+/// more than the nodes), the targets (u32) and the kinds (u16). All numbers are little-endian.
+/// Attributes are not written.
+pub fn write_graph(path: str) needs { Store, std.sys.Fs } fails { GraphError, std.sys.IoError } {
+    let n = Store.node_count()?
+    if n > 4294967295 {
+        fail GraphError { text: "there are $n nodes, but a graph file holds at most 4294967295" }
+    }
+    let all: Vec<u32> = []
+    for i in 0..n { all.push(i.to_u32()) }
+    let out = all_links(all, n, Dir.Out)?
+    let back = all_links(all, n, Dir.In)?
+    if out.to.len() != back.to.len() {
+        fail GraphError { text: "the store has ${out.to.len()} links out and ${back.to.len()} in" }
+    }
+    let m = out.to.len()
+    let buf: Vec<u8> = []
+    put_le(mut buf, MAGIC, 8)
+    put_le(mut buf, n, 8)
+    put_le(mut buf, m, 8)
+    put_section(mut buf, out)
+    put_section(mut buf, back)
+    std.sys.Fs.write_atomic(path, buf)?
+}
+
+/// The node count and link count of a mapped file, or `.None` when it is not a graph file of this layout:
+/// another magic, too short, counts too large, or a length that is not exactly the size of the counts.
+priv fn layout(map: std.ReadMap) -> Option<(u64, u64)> {
+    let len = map.len()
+    if len < HEADER || map.read_le(0, 8) != MAGIC {
+        return .None
+    }
+    let n = map.read_le(8, 8)
+    let m = map.read_le(16, 8)
+    if n > 4294967295 || m > 4294967295 {
+        return .None
+    }
+    // Two directions, each with n + 1 offsets of 4 bytes, m targets of 4 bytes and m kinds of 2 bytes.
+    if len != HEADER + 2 * (4 * (n + 1) + 6 * m) {
+        return .None
+    }
+    .Some((n, m))
+}
+
+/// Unmaps `map`. Unmapping a read-only file has nothing left to undo, so a failure is not reported.
+priv fn drop_map(move map: std.ReadMap) {
+    try { std.ReadMap.close(move map)? } catch { _ => {} }
+}
+
+/// A graph file mapped read-only. It is read in place, so opening it reads only the header.
+pub linear struct FileGraph {
+    priv map: std.ReadMap,
+    priv n: u64,
+    priv m: u64,
+}
+
+/// Maps the graph file at `path`. Fails with `GraphError` when the file is not a graph file of this
+/// layout, and with `IoError` when it cannot be mapped.
+pub fn FileGraph.open(path: str) -> FileGraph needs { std.sys.Fs } fails { GraphError, std.sys.IoError } {
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    match layout(map) {
+        .Some((n, m)) => FileGraph { map, n, m },
+        .None => {
+            drop_map(move map)
+            fail GraphError { text: "$path is not a graph file of this layout" }
+        }
+    }
+}
+
+/// Unmaps the file.
+pub fn FileGraph.close(move g: FileGraph) {
+    match g {
+        FileGraph { map, n: _, m: _ } => drop_map(move map),
+    }
+}
+
+/// Where the links of a direction start: `Dir.Out` after the header, `Dir.In` after the `Dir.Out` part.
+priv fn section_at(g: FileGraph, dir: Dir) -> u64 {
+    if dir == Dir.Out { HEADER } else { HEADER + 4 * (g.n + 1) + 6 * g.m }
+}
+
+/// Fills `out` with the links of `nodes` in `dir` of `kind` (`ANY_KIND` for all), read from the file.
+/// Fails when an offset does not fit the link count or a target is no node.
+priv fn read_links(g: FileGraph, nodes: [u32], dir: Dir, kind: u16, mut out: Links) fails { GraphError } {
+    out.off.clear()
+    out.to.clear()
+    out.kind.clear()
+    out.off.push(0)
+    let base = section_at(g, dir)
+    let targets = base + 4 * (g.n + 1)
+    let kinds = targets + 4 * g.m
+    for i in 0..nodes.len() {
+        let node = nodes[i].to_u64()
+        if node < g.n {
+            let lo = g.map.read_le(base + 4 * node, 4)
+            let hi = g.map.read_le(base + 4 * (node + 1), 4)
+            if lo > hi || hi > g.m {
+                fail GraphError { text: "node $node has offsets $lo to $hi, but the file has ${g.m} links" }
+            }
+            for k in lo..hi {
+                let t = g.map.read_le(targets + 4 * k, 4)
+                let key = g.map.read_le(kinds + 2 * k, 2).to_u16()
+                if t >= g.n {
+                    fail GraphError { text: "link $k of node $node goes to $t, but there are ${g.n} nodes" }
+                }
+                if kind == ANY_KIND || key == kind {
+                    out.to.push(t.to_u32())
+                    out.kind.push(key)
+                }
+            }
+        }
+        out.off.push(out.to.len().to_u32())
+    }
+}
+
+/// The store of an open graph file. Attributes are not stored, so every node has none.
+pub layer FileStore(g: view FileGraph): Store {
+    fn node_count() -> u64 { g.n }
+    fn links(nodes: [u32], dir: Dir, kind: u16, mut out: Links) fails { GraphError } {
+        read_links(g, nodes, dir, kind, mut out)?
+    }
+    fn copy() -> Option<Links> fails { GraphError } {
+        let all: Vec<u32> = []
+        for i in 0..g.n { all.push(i.to_u32()) }
+        let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+        read_links(g, all, Dir.Out, ANY_KIND, mut out)?
+        .Some(out)
+    }
+    fn attr(nodes: [u32], key: str, mut out: Vec<Option<str>>) {
+        out.clear()
+        for i in 0..nodes.len() { out.push(.None) }
+    }
+}
