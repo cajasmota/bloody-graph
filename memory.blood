@@ -1,0 +1,95 @@
+namespace bloody.graph
+
+/// A graph held in memory, with the attributes of its nodes. Its links are a CSR graph and the same graph reversed.
+pub struct Memory {
+    priv out: graph.CsrDiGraph<(), u16>,
+    priv back: graph.CsrDiGraph<(), u16>,
+    priv attrs: Map<str, str>,
+}
+
+/// The key of attribute `key` of `node` in `Memory.attrs`; a node number has no space, so the key is unique.
+priv fn attr_key(node: u32, key: str) -> str {
+    "$node $key"
+}
+
+/// Builds a store of `node_count` nodes with `links` as (from, to, kind). A link to a node that is no
+/// node, or of kind `ANY_KIND`, is refused.
+pub fn Memory.new(node_count: u32, links: [(u32, u32, u16)]) -> Memory fails { GraphError } {
+    let edges: Vec<(graph.NodeId, graph.NodeId, u16)> = []
+    for i in 0..links.len() {
+        let (from, to, kind) = links[i]
+        if from >= node_count || to >= node_count {
+            fail GraphError { text: "link $i goes from $from to $to, but there are $node_count nodes" }
+        }
+        if kind == ANY_KIND {
+            fail GraphError { text: "link $i has the kind $kind, which is reserved for any kind" }
+        }
+        edges.push((graph.NodeId.from_u32(from), graph.NodeId.from_u32(to), kind))
+    }
+    let out = try { graph.CsrDiGraph.from_weighted_edges<u16>(node_count.to_u64(), edges)? } catch {
+        e => fail GraphError { text: "the links cannot be stored: $e" }
+    }
+    let back = graph.CsrDiGraph.reversed(out)
+    Memory { out, back, attrs: Map.new() }
+}
+
+/// Sets attribute `key` of `node` to `value`. A node that is no node is ignored.
+pub fn Memory.set_attr(mut m: Memory, node: u32, key: str, value: str) {
+    if node.to_u64() < graph.CsrDiGraph.node_count(m.out) {
+        Map.insert(mut m.attrs, attr_key(node, key), value.clone())
+    }
+}
+
+/// Fills `out` with the links of `nodes` in `g`, keeping those of `kind` or all of them for `ANY_KIND`.
+priv fn fill_links(g: graph.CsrDiGraph<(), u16>, nodes: [u32], kind: u16, mut out: Links) fails { GraphError } {
+    let n = graph.CsrDiGraph.node_count(g)
+    for i in 0..nodes.len() {
+        let node = nodes[i]
+        if node.to_u64() < n {
+            let id = graph.NodeId.from_u32(node)
+            let ids = try { graph.CsrDiGraph.neighbor_ids_raw(g, id)? } catch {
+                e => fail GraphError { text: "node $node: $e" }
+            }
+            let ws = try { graph.CsrDiGraph.edge_weights_of(g, id)? } catch {
+                e => fail GraphError { text: "node $node: $e" }
+            }
+            for k in 0..ids.len() {
+                if kind == ANY_KIND || ws[k] == kind {
+                    out.to.push(ids[k])
+                    out.kind.push(ws[k])
+                }
+            }
+        }
+        out.off.push(out.to.len().to_u32())
+    }
+}
+
+/// The store of a `Memory`: links are read from the CSR graph and from the reversed one.
+pub layer MemoryStore(m: Memory): Store {
+    fn node_count() -> u64 { graph.CsrDiGraph.node_count(m.out) }
+    fn links(nodes: [u32], dir: Dir, kind: u16, mut out: Links) fails { GraphError } {
+        out.off.clear()
+        out.to.clear()
+        out.kind.clear()
+        out.off.push(0)
+        if dir == Dir.Out {
+            fill_links(m.out, nodes, kind, mut out)?
+        } else {
+            fill_links(m.back, nodes, kind, mut out)?
+        }
+    }
+    fn copy() -> Option<Links> fails { GraphError } {
+        let all: Vec<u32> = []
+        for i in 0..graph.CsrDiGraph.node_count(m.out) { all.push(i.to_u32()) }
+        let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+        out.off.push(0)
+        fill_links(m.out, all, ANY_KIND, mut out)?
+        .Some(out)
+    }
+    fn attr(nodes: [u32], key: str, mut out: Vec<Option<str>>) {
+        out.clear()
+        for i in 0..nodes.len() {
+            out.push(Map.lookup_str(m.attrs, attr_key(nodes[i], key)))
+        }
+    }
+}

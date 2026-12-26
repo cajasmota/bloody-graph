@@ -1,0 +1,43 @@
+namespace bloody.graph
+
+test "the memory store passes the check" {
+    let m = Memory.new(fixture_nodes(), fixture_links())?
+    provide { MemoryStore(m) } {
+        let lines = check()?
+        assert lines.len() == 0
+    }
+}
+
+test "a memory store of no nodes answers nothing" {
+    let none: Vec<(u32, u32, u16)> = []
+    let m = Memory.new(0, none)?
+    provide { MemoryStore(m) } {
+        assert Store.node_count()? == 0
+        let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+        Store.links([0], Dir.Out, ANY_KIND, mut out)?
+        assert out.to.len() == 0
+    }
+}
+
+test "attributes read back and bad links are refused" {
+    let m = Memory.new(fixture_nodes(), fixture_links())?
+    Memory.set_attr(mut m, 2, "name", "first")
+    Memory.set_attr(mut m, 2, "name", "second")
+    Memory.set_attr(mut m, 99, "name", "ignored")
+    provide { MemoryStore(m) } {
+        let vals: Vec<Option<str>> = []
+        Store.attr([2, 3], "name", mut vals)?
+        match vals[0] {
+            .Some(v) => assert v == "second",
+            .None => assert false,
+        }
+        match vals[1] {
+            .Some(_) => assert false,
+            .None => {}
+        }
+    }
+    let bad_node = try Memory.new(3, [(0, 3, 0)])
+    assert bad_node.is_err()
+    let bad_kind = try Memory.new(3, [(0, 1, ANY_KIND)])
+    assert bad_kind.is_err()
+}
