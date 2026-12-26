@@ -48,3 +48,29 @@ test "circles of the fixture and of a graph with a self-link" {
         assert one[0] == [0]
     }
 }
+
+/// A store of 3 nodes whose copy has a link from node 2 to node 99, which is no node.
+layer WrongStore: Store {
+    fn node_count() -> u64 { 3 }
+    fn links(nodes: [u32], dir: Dir, kind: u16, mut out: Links) { }
+    fn copy() -> Option<Links> fails { GraphError } {
+        let off: Vec<u32> = []
+        off.push(0)
+        off.push(0)
+        off.push(0)
+        off.push(1)
+        let to: Vec<u32> = []
+        to.push(99)
+        let kinds: Vec<u16> = []
+        kinds.push(0)
+        .Some(Links { off: off, to: to, kind: kinds })
+    }
+    fn attr(nodes: [u32], key: str, mut out: Vec<Option<str>>) { }
+}
+
+test "a link to a node that is no node is a GraphError, not a crash" {
+    provide { WrongStore } {
+        let r = try circles(ANY_KIND)
+        assert r.is_err()
+    }
+}

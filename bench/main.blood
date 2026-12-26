@@ -1,8 +1,11 @@
 namespace bloody.graph.bench
 
-/// Nodes and links of the benchmark graph.
+/// Nodes of both benchmark graphs.
 priv const NODES: u64 = 200000
+/// Links of the dense graph: a few large circles.
 priv const LINKS: u64 = 1000000
+/// Links of the sparse graph: many small circles.
+priv const SPARSE_LINKS: u64 = 220000
 
 /// One step of the linear-congruential generator. Wrapping is the point.
 @overflow(wrap)
@@ -10,11 +13,11 @@ priv fn lcg(state: u64) -> u64 {
     state * 6364136223846793005 + 1442695040888963407
 }
 
-/// The fixed benchmark graph: one generator stream, two node numbers and one kind per link.
-priv fn make_links() -> Vec<(u32, u32, u16)> {
+/// A fixed graph of `count` links on `NODES` nodes: one generator stream, two node numbers and one kind per link.
+priv fn make_links(count: u64) -> Vec<(u32, u32, u16)> {
     let links: Vec<(u32, u32, u16)> = []
     let state: u64 = 42
-    for i in 0..LINKS {
+    for i in 0..count {
         state = lcg(state)
         let from = ((state >> 33) % NODES).to_u32()
         state = lcg(state)
@@ -26,151 +29,13 @@ priv fn make_links() -> Vec<(u32, u32, u16)> {
     links
 }
 
-/// The out-links of every node in the reverse direction: the links that end at node `t` start
-/// at `rto[roff[t] .. roff[t + 1]]`.
-priv fn reverse_links(all: bloody.graph.Links, n: u64) -> (Vec<u64>, Vec<u32>) {
-    let roff: Vec<u64> = Vec.filled<u64>(n + 1, 0)
-    let m = all.to.len()
-    for k in 0..m {
-        roff[all.to[k].to_u64() + 1] += 1
-    }
-    for i in 0..n {
-        roff[i + 1] += roff[i]
-    }
-    let fill: Vec<u64> = Vec.filled<u64>(n, 0)
-    let rto: Vec<u32> = Vec.filled<u32>(m, 0)
-    for v in 0..n {
-        for k in all.off[v].to_u64()..all.off[v + 1].to_u64() {
-            let t = all.to[k].to_u64()
-            rto[roff[t] + fill[t]] = v.to_u32()
-            fill[t] += 1
-        }
-    }
-    (roff, rto)
-}
-
-/// The nodes in the order their depth-first search finishes them, over the links of `all`.
-priv fn finish_order(all: bloody.graph.Links, n: u64) -> Vec<u32> {
-    let seen: Vec<bool> = Vec.filled<bool>(n, false)
-    let pos: Vec<u64> = Vec.filled<u64>(n, 0)
-    let order: Vec<u32> = []
-    let stack: Vec<u32> = []
-    for s in 0..n {
-        if !seen[s] {
-            seen[s] = true
-            pos[s] = all.off[s].to_u64()
-            stack.push(s.to_u32())
-            while stack.len() > 0 {
-                let v = stack[stack.len() - 1].to_u64()
-                if pos[v] < all.off[v + 1].to_u64() {
-                    let t = all.to[pos[v]].to_u64()
-                    pos[v] += 1
-                    if !seen[t] {
-                        seen[t] = true
-                        pos[t] = all.off[t].to_u64()
-                        stack.push(t.to_u32())
-                    }
-                } else {
-                    let done = stack.pop() ?? 0
-                    order.push(done)
-                }
-            }
-        }
-    }
-    order
-}
-
-/// The groups of the circles, the way `circles` gives them: sorted, ordered by first node, groups of two
-/// or more and single nodes with a link to themselves. Kosaraju's two passes, without recursion.
-priv fn circles_two_pass(n: u64, all: bloody.graph.Links) -> Vec<Vec<u32>> {
-    let order = finish_order(all, n)
-    let (roff, rto) = reverse_links(all, n)
-    let comp: Vec<u64> = Vec.filled<u64>(n, 0)
-    let assigned: Vec<bool> = Vec.filled<bool>(n, false)
-    let stack: Vec<u32> = []
-    let count: u64 = 0
-    for j in 0..order.len() {
-        let root = order[order.len() - 1 - j].to_u64()
-        if !assigned[root] {
-            assigned[root] = true
-            comp[root] = count
-            stack.push(root.to_u32())
-            while stack.len() > 0 {
-                let v = (stack.pop() ?? 0).to_u64()
-                for k in roff[v]..roff[v + 1] {
-                    let t = rto[k].to_u64()
-                    if !assigned[t] {
-                        assigned[t] = true
-                        comp[t] = count
-                        stack.push(t.to_u32())
-                    }
-                }
-            }
-            count += 1
-        }
-    }
-    // Members of each component, bucketed in node order, so every bucket is sorted.
-    let size: Vec<u64> = Vec.filled<u64>(count + 1, 0)
-    for v in 0..n {
-        size[comp[v] + 1] += 1
-    }
-    for c in 0..count {
-        size[c + 1] += size[c]
-    }
-    let fill: Vec<u64> = Vec.filled<u64>(count, 0)
-    let members: Vec<u32> = Vec.filled<u32>(n, 0)
-    for v in 0..n {
-        let c = comp[v]
-        members[size[c] + fill[c]] = v.to_u32()
-        fill[c] += 1
-    }
-    let emitted: Vec<bool> = Vec.filled<bool>(count, false)
-    let result: Vec<Vec<u32>> = []
-    for v in 0..n {
-        let c = comp[v]
-        if !emitted[c] {
-            emitted[c] = true
-            let lo = size[c]
-            let hi = size[c + 1]
-            let self_link = false
-            for k in all.off[v].to_u64()..all.off[v + 1].to_u64() {
-                if all.to[k].to_u64() == v {
-                    self_link = true
-                }
-            }
-            if hi - lo >= 2 || self_link {
-                result.push(members.slice(lo, hi))
-            }
-        }
-    }
-    result
-}
-
-/// Whether two lists of groups are the same, group by group and node by node.
-priv fn same_groups(a: Vec<Vec<u32>>, b: Vec<Vec<u32>>) -> bool {
-    if a.len() != b.len() {
-        return false
-    }
-    for i in 0..a.len() {
-        if a[i].len() != b[i].len() {
-            return false
-        }
-        for j in 0..a[i].len() {
-            if a[i][j] != b[i][j] {
-                return false
-            }
-        }
-    }
-    true
-}
-
-/// The nanoseconds of one run, and the sizes that show the run did something.
+/// The nanoseconds of one run.
 @derive(Copy, Show)
-priv struct Run { memory_new_ns: u64, reach3_ns: u64, reach3_size: u64, circles_graph_ns: u64, circles_two_pass_ns: u64, groups: u64, agree: bool }
+priv struct Run { memory_new_ns: u64, reach3_ns: u64, circles_ns: u64, groups: u64 }
 
-/// Builds the graph, then times the walks and both circle searches on it.
-priv fn run_once() -> Run fails { bloody.graph.GraphError, std.sys.IoError } {
-    let links = make_links()
+/// Builds a graph of `count` links, then times the walk and the circles on it.
+priv fn run_once(count: u64) -> Run fails { bloody.graph.GraphError, std.sys.IoError } {
+    let links = make_links(count)
     let t0 = std.perf.now_ns()
     let m = bloody.graph.Memory.new(NODES.to_u32(), links)?
     let t1 = std.perf.now_ns()
@@ -180,32 +45,21 @@ priv fn run_once() -> Run fails { bloody.graph.GraphError, std.sys.IoError } {
         let t3 = std.perf.now_ns()
         let lib = bloody.graph.circles(bloody.graph.ANY_KIND)?
         let t4 = std.perf.now_ns()
-        let t5 = std.perf.now_ns()
-        let all = match bloody.graph.Store.copy()? {
-            .Some(c) => c,
-            .None => { fail bloody.graph.GraphError { text: "the store gives no copy" } }
-        }
-        let two = circles_two_pass(NODES, all)
-        let t6 = std.perf.now_ns()
         let groups = lib.len()
-        Run { memory_new_ns: t1 - t0, reach3_ns: t3 - t2, reach3_size: hits.len(), circles_graph_ns: t4 - t3, circles_two_pass_ns: t6 - t5, groups, agree: same_groups(lib, two) }
+        Run { memory_new_ns: t1 - t0, reach3_ns: t3 - t2, circles_ns: t4 - t3, groups }
     }
     run
 }
 
-/// Runs the benchmark three times, prints every number of each run and fails when the two searches differ.
+/// Runs both benchmark graphs three times and prints the numbers of each run.
 pub fn main() -> u8 fails { bloody.graph.GraphError, std.sys.IoError } {
     provide { std.sys.Host } {
-        let ok = true
         for round in 1..4 {
-            let r = run_once()?
-            let text = "run=$round\nmemory_new_ns=${r.memory_new_ns}\nreach3_ns=${r.reach3_ns}\nreach3_size=${r.reach3_size}\ncircles_graph_ns=${r.circles_graph_ns}\ncircles_two_pass_ns=${r.circles_two_pass_ns}\ngroups=${r.groups}\n"
+            let r = run_once(LINKS)?
+            let s = run_once(SPARSE_LINKS)?
+            let text = "run=$round\nmemory_new_ns=${r.memory_new_ns}\nreach3_ns=${r.reach3_ns}\ncircles_ns=${r.circles_ns}\ngroups=${r.groups}\nsparse_memory_new_ns=${s.memory_new_ns}\nsparse_reach3_ns=${s.reach3_ns}\nsparse_circles_ns=${s.circles_ns}\nsparse_groups=${s.groups}\n"
             std.sys.Stdio.write_out(std.bytes.of_str(text))?
-            if !r.agree {
-                std.sys.Stdio.eprintln("circles: the two-pass search and the library differ")
-                ok = false
-            }
         }
-        if ok { 0 } else { 1 }
+        0
     }
 }

@@ -62,20 +62,163 @@ pub fn shortest_path(from: u32, to: u32, dir: Dir, kind: u16) -> Option<Vec<u32>
     .Some(path)
 }
 
-/// The links of `all` (the answer for every node) that have `kind`, or every kind for `ANY_KIND`, as a graph.
-priv fn circle_graph(n: u64, all: Links, kind: u16) -> graph.CsrDiGraph<(), u16> fails { GraphError } {
-    let edges: Vec<(graph.NodeId, graph.NodeId, u16)> = []
+/// Checks that `all`, the links of all `n` nodes, fits the nodes: one offset more than there are nodes,
+/// offsets that never go back, one kind for each link and every link to a node. A store that breaks this
+/// is wrong, and the answer is a `GraphError`.
+priv fn check_links(all: Links, n: u64) fails { GraphError } {
+    if all.off.len() != n + 1 || all.kind.len() != all.to.len() || all.off[n].to_u64() != all.to.len() {
+        fail GraphError { text: "the links do not fit $n nodes" }
+    }
+    for v in 0..n {
+        if all.off[v + 1] < all.off[v] {
+            fail GraphError { text: "the links of node $v end before they start" }
+        }
+    }
+    for k in 0..all.to.len() {
+        if all.to[k].to_u64() >= n {
+            fail GraphError { text: "link $k goes to node ${all.to[k]}, but there are $n nodes" }
+        }
+    }
+}
+
+/// The links of `all` that have `kind`, as links of the same nodes. `all` is kept as it is for `ANY_KIND`.
+priv fn of_kind(move all: Links, n: u64, kind: u16) -> Links {
+    if kind == ANY_KIND {
+        return all
+    }
+    let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+    out.off.push(0)
+    for v in 0..n {
+        for k in all.off[v].to_u64()..all.off[v + 1].to_u64() {
+            if all.kind[k] == kind {
+                out.to.push(all.to[k])
+                out.kind.push(all.kind[k])
+            }
+        }
+        out.off.push(out.to.len().to_u32())
+    }
+    out
+}
+
+/// The out-links of every node in the reverse direction: the links that end at node `t` start
+/// at `rto[roff[t] .. roff[t + 1]]`.
+priv fn reverse_links(all: Links, n: u64) -> (Vec<u64>, Vec<u32>) {
+    let roff: Vec<u64> = Vec.filled<u64>(n + 1, 0)
+    let m = all.to.len()
+    for k in 0..m {
+        roff[all.to[k].to_u64() + 1] += 1
+    }
     for i in 0..n {
-        for k in all.off[i].to_u64()..all.off[i + 1].to_u64() {
-            if kind == ANY_KIND || all.kind[k] == kind {
-                edges.push((graph.NodeId.from_u32(i.to_u32()), graph.NodeId.from_u32(all.to[k]), all.kind[k]))
+        roff[i + 1] += roff[i]
+    }
+    let fill: Vec<u64> = Vec.filled<u64>(n, 0)
+    let rto: Vec<u32> = Vec.filled<u32>(m, 0)
+    for v in 0..n {
+        for k in all.off[v].to_u64()..all.off[v + 1].to_u64() {
+            let t = all.to[k].to_u64()
+            rto[roff[t] + fill[t]] = v.to_u32()
+            fill[t] += 1
+        }
+    }
+    (roff, rto)
+}
+
+/// The nodes in the order their depth-first search finishes them, over the links of `all`.
+priv fn finish_order(all: Links, n: u64) -> Vec<u32> {
+    let seen: Vec<bool> = Vec.filled<bool>(n, false)
+    let pos: Vec<u64> = Vec.filled<u64>(n, 0)
+    let order: Vec<u32> = []
+    let stack: Vec<u32> = []
+    for s in 0..n {
+        if !seen[s] {
+            seen[s] = true
+            pos[s] = all.off[s].to_u64()
+            stack.push(s.to_u32())
+            while stack.len() > 0 {
+                let v = stack[stack.len() - 1].to_u64()
+                if pos[v] < all.off[v + 1].to_u64() {
+                    let t = all.to[pos[v]].to_u64()
+                    pos[v] += 1
+                    if !seen[t] {
+                        seen[t] = true
+                        pos[t] = all.off[t].to_u64()
+                        stack.push(t.to_u32())
+                    }
+                } else {
+                    let done = stack.pop() ?? 0
+                    order.push(done)
+                }
             }
         }
     }
-    let g = try { graph.CsrDiGraph.from_weighted_edges<u16>(n, edges)? } catch {
-        e => fail GraphError { text: "the links cannot be grouped: $e" }
+    order
+}
+
+/// The groups of the circles over `all` (the links of `n` nodes, already of one kind): sorted, ordered by
+/// first node, groups of two or more and single nodes with a link to themselves. Kosaraju's two passes,
+/// without recursion.
+priv fn two_pass_groups(all: Links, n: u64) -> Vec<Vec<u32>> {
+    let order = finish_order(all, n)
+    let (roff, rto) = reverse_links(all, n)
+    let comp: Vec<u64> = Vec.filled<u64>(n, 0)
+    let assigned: Vec<bool> = Vec.filled<bool>(n, false)
+    let stack: Vec<u32> = []
+    let count: u64 = 0
+    for j in 0..order.len() {
+        let root = order[order.len() - 1 - j].to_u64()
+        if !assigned[root] {
+            assigned[root] = true
+            comp[root] = count
+            stack.push(root.to_u32())
+            while stack.len() > 0 {
+                let v = (stack.pop() ?? 0).to_u64()
+                for k in roff[v]..roff[v + 1] {
+                    let t = rto[k].to_u64()
+                    if !assigned[t] {
+                        assigned[t] = true
+                        comp[t] = count
+                        stack.push(t.to_u32())
+                    }
+                }
+            }
+            count += 1
+        }
     }
-    g
+    // Members of each component, bucketed in node order, so every bucket is sorted.
+    let size: Vec<u64> = Vec.filled<u64>(count + 1, 0)
+    for v in 0..n {
+        size[comp[v] + 1] += 1
+    }
+    for c in 0..count {
+        size[c + 1] += size[c]
+    }
+    let fill: Vec<u64> = Vec.filled<u64>(count, 0)
+    let members: Vec<u32> = Vec.filled<u32>(n, 0)
+    for v in 0..n {
+        let c = comp[v]
+        members[size[c] + fill[c]] = v.to_u32()
+        fill[c] += 1
+    }
+    let emitted: Vec<bool> = Vec.filled<bool>(count, false)
+    let result: Vec<Vec<u32>> = []
+    for v in 0..n {
+        let c = comp[v]
+        if !emitted[c] {
+            emitted[c] = true
+            let lo = size[c]
+            let hi = size[c + 1]
+            let self_link = false
+            for k in all.off[v].to_u64()..all.off[v + 1].to_u64() {
+                if all.to[k].to_u64() == v {
+                    self_link = true
+                }
+            }
+            if hi - lo >= 2 || self_link {
+                result.push(members.slice(lo, hi))
+            }
+        }
+    }
+    result
 }
 
 /// The groups of nodes that reach each other over links of `kind` (every kind for `ANY_KIND`). Each group is
@@ -92,33 +235,6 @@ pub fn circles(kind: u16) -> Vec<Vec<u32>> needs { Store } fails { GraphError } 
             out
         }
     }
-    let g = circle_graph(n, all, kind)?
-    let comps = graph.CsrDiGraph.tarjan_scc(g)
-    let count = graph.Components.len(comps)
-    let group_of: Vec<u64> = Vec.filled<u64>(n, 0)
-    for c in 0..count {
-        let members = graph.Components.component(comps, c)
-        for j in 0..members.len() {
-            group_of[graph.NodeId.index(members[j])] = c
-        }
-    }
-    let taken: Vec<bool> = Vec.filled<bool>(count, false)
-    let result: Vec<Vec<u32>> = []
-    for v in 0..n {
-        let c = group_of[v]
-        if !taken[c] {
-            taken[c] = true
-            let group: Vec<u32> = []
-            let members = graph.Components.component(comps, c)
-            for j in 0..members.len() {
-                group.push(graph.NodeId.index(members[j]).to_u32())
-            }
-            group.sort()
-            let id = graph.NodeId.from_u32(v.to_u32())
-            if group.len() >= 2 || graph.CsrDiGraph.contains_edge(g, id, id) {
-                result.push(group)
-            }
-        }
-    }
-    result
+    check_links(all, n)?
+    two_pass_groups(of_kind(move all, n, kind), n)
 }
