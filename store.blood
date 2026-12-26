@@ -1,0 +1,36 @@
+/// The one interface between the walks of this library and whatever stores a graph.
+///
+/// Nodes are the numbers 0 to `node_count() - 1`. A store with ids of its own keeps the mapping itself.
+/// The library only reads: how a graph is written is the store's own business.
+namespace bloody.graph
+
+/// The kind that asks for links of every kind. Links themselves have a kind from 0 to 65534.
+pub const ANY_KIND: u16 = 65535
+
+/// A store could not answer.
+pub struct GraphError { text: str }
+
+/// Which links of a node: those that start at it, or those that end at it.
+@derive(Copy, Eq, Show)
+pub enum Dir { Out, In }
+
+/// The links of several nodes at once, grouped in the order the nodes were asked for. The links of the
+/// i-th node are `to[off[i] .. off[i + 1]]`, and `kind[k]` is the kind of the link to `to[k]`. `off` has
+/// one entry more than there are nodes and starts with 0. With `Dir.In`, `to` holds where the links come from.
+pub struct Links { off: Vec<u32>, to: Vec<u32>, kind: Vec<u16> }
+
+/// What a store of a graph implements, as a layer. It is a service and not a trait so that a store may
+/// need files, C code or other access.
+pub service Store {
+    fn node_count() -> u64 fails { GraphError };
+    /// Replaces the content of `out` with the links of `nodes`, in direction `dir`, of kind `kind` or of
+    /// every kind for `ANY_KIND`. A node asked twice is answered twice; a number that is no node has no
+    /// links. A link that is stored twice is answered twice. The order inside a group is free.
+    fn links(nodes: [u32], dir: Dir, kind: u16, mut out: Links) fails { GraphError };
+    /// The whole graph at once, as `links` of all nodes with `Dir.Out` and `ANY_KIND` would give it.
+    /// `.None` when the store does not offer this; the library then asks `links`.
+    fn copy() -> Option<Links> fails { GraphError };
+    /// Replaces the content of `out` with one value for each of `nodes`: its attribute `key`, or `.None`.
+    /// A store without attributes answers `.None` for every node.
+    fn attr(nodes: [u32], key: str, mut out: Vec<Option<str>>) fails { GraphError };
+}
