@@ -1,0 +1,47 @@
+namespace bloody.graph
+
+/// A node that `reach` found, with the fewest links it takes to get there from a start.
+@derive(Copy, Eq, Show)
+pub struct Found { node: u32, steps: u32 }
+
+/// The nodes within `steps` links of `starts`, following the links of direction `dir` and kind `kind`
+/// (`ANY_KIND` for all). Each node comes once, with the fewest links. The result is ordered by steps, then
+/// by node. A start that is no node is left out, and a start given twice counts once.
+pub fn reach(starts: [u32], steps: u32, dir: Dir, kind: u16) -> Vec<Found> needs { Store } fails { GraphError } {
+    let n = Store.node_count()?
+    let seen: Vec<bool> = []
+    for i in 0..n { seen.push(false) }
+    let first: Vec<u32> = []
+    for i in 0..starts.len() {
+        let s = starts[i]
+        if s.to_u64() < n && !seen[s.to_u64()] {
+            seen[s.to_u64()] = true
+            first.push(s)
+        }
+    }
+    first.sort()
+    let found: Vec<Found> = []
+    for i in 0..first.len() { found.push(Found { node: first[i], steps: 0 }) }
+    let frontier = first
+    let out = Links { off: Vec.new(), to: Vec.new(), kind: Vec.new() }
+    for r in 0..steps {
+        if frontier.len() == 0 { break }
+        Store.links(frontier, dir, kind, mut out)?
+        let next: Vec<u32> = []
+        for i in 0..frontier.len() {
+            let lo = out.off[i].to_u64()
+            let hi = out.off[i + 1].to_u64()
+            for k in lo..hi {
+                let t = out.to[k]
+                if !seen[t.to_u64()] {
+                    seen[t.to_u64()] = true
+                    next.push(t)
+                }
+            }
+        }
+        next.sort()
+        for i in 0..next.len() { found.push(Found { node: next[i], steps: r + 1 }) }
+        frontier = next
+    }
+    found
+}

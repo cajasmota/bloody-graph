@@ -1,0 +1,42 @@
+namespace bloody.graph
+
+/// A memory store of the fixture graph.
+priv fn fixture_memory() -> Memory fails { GraphError } {
+    Memory.new(fixture_nodes(), fixture_links())?
+}
+
+/// The expected found list from (node, steps) pairs, in the order given.
+priv fn found_of(pairs: [(u32, u32)]) -> Vec<Found> {
+    let v: Vec<Found> = []
+    for i in 0..pairs.len() { v.push(Found { node: pairs[i].0, steps: pairs[i].1 }) }
+    v
+}
+
+test "reach follows the fixture in both directions" {
+    let m = fixture_memory()?
+    provide { MemoryStore(m) } {
+        let out_hits = reach([0], 2, Dir.Out, ANY_KIND)?
+        assert out_hits == found_of([(0, 0), (1, 1), (2, 1), (3, 1), (4, 2)])
+        let in_hits = reach([4], 1, Dir.In, 0)?
+        assert in_hits == found_of([(4, 0), (3, 1), (5, 1)])
+    }
+}
+
+test "reach leaves out bad starts and answers steps 0 and no starts" {
+    let m = fixture_memory()?
+    provide { MemoryStore(m) } {
+        let empty: Vec<u32> = []
+        assert reach(empty, 3, Dir.Out, ANY_KIND)? == found_of([])
+        assert reach([0, 99], 0, Dir.Out, ANY_KIND)? == found_of([(0, 0)])
+        assert reach([0, 99, 0], 1, Dir.Out, ANY_KIND)? == found_of([(0, 0), (1, 1), (2, 1), (3, 1)])
+    }
+}
+
+test "reach on a circle gives each node once" {
+    let edges: [(u32, u32, u16)] = [(0, 1, 0), (1, 2, 0), (2, 0, 0)]
+    let m = Memory.new(3, edges)?
+    provide { MemoryStore(m) } {
+        assert reach([0], 10, Dir.Out, ANY_KIND)? == found_of([(0, 0), (1, 1), (2, 2)])
+        assert reach([0], 10, Dir.In, ANY_KIND)? == found_of([(0, 0), (2, 1), (1, 2)])
+    }
+}
